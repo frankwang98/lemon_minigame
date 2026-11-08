@@ -23,7 +23,7 @@ export class AudioSystem {
       }
     }
 
-    // 播放 BGM（欢快旋律）
+    // 播放低音量背景旋律
     playBGM() {
       if (!this.enabled || this.bgmPlaying) return
       this.stopBGM()
@@ -35,27 +35,24 @@ export class AudioSystem {
 
       const now = this.ctx.currentTime
       this.bgmGain = this.ctx.createGain()
-      this.bgmGain.gain.value = 0.15
+      this.bgmGain.gain.value = 0.08
       this.bgmGain.connect(this.master)
 
-      // C大调欢快旋律循环
+      // A quieter, longer phrase with breathing space between motifs.
       const melody = [
-        { note: 523.25, dur: 0.25 },  // C5
-        { note: 587.33, dur: 0.25 },  // D5
-        { note: 659.25, dur: 0.5 },  // E5
-        { note: 523.25, dur: 0.25 },  // C5
-        { note: 659.25, dur: 0.25 },  // E5
-        { note: 783.99, dur: 0.5 },  // G5
-        { note: 659.25, dur: 0.25 },  // E5
-        { note: 587.33, dur: 0.25 },  // D5
-        { note: 523.25, dur: 0.5 },  // C5
-        { note: 0,     dur: 0.25 },  // 休止
-        { note: 783.99, dur: 0.25 },  // G5
-        { note: 880.00, dur: 0.25 },  // A5
-        { note: 783.99, dur: 0.5 },  // G5
-        { note: 659.25, dur: 0.25 },  // E5
-        { note: 587.33, dur: 0.25 },  // D5
-        { note: 523.25, dur: 0.75 },  // C5
+        { note: 261.63, dur: .5 }, { note: 329.63, dur: .5 },
+        { note: 392, dur: .75 }, { note: 0, dur: .5 },
+        { note: 329.63, dur: .5 }, { note: 293.66, dur: .75 },
+        { note: 261.63, dur: 1 }, { note: 0, dur: .75 },
+        { note: 220, dur: .5 }, { note: 261.63, dur: .5 },
+        { note: 329.63, dur: .75 }, { note: 0, dur: .5 },
+        { note: 293.66, dur: .5 }, { note: 261.63, dur: .75 },
+        { note: 196, dur: 1 }, { note: 0, dur: 1 },
+        { note: 261.63, dur: .5 }, { note: 392, dur: .75 },
+        { note: 349.23, dur: .5 }, { note: 329.63, dur: .75 },
+        { note: 0, dur: .5 }, { note: 293.66, dur: .75 },
+        { note: 329.63, dur: .5 }, { note: 261.63, dur: 1 },
+        { note: 0, dur: 1.5 }
       ]
 
       // 循环播放
@@ -77,13 +74,13 @@ export class AudioSystem {
           const osc = this.ctx.createOscillator()
           const gain = this.ctx.createGain()
 
-          osc.type = 'triangle'
+          osc.type = 'sine'
           osc.frequency.setValueAtTime(note, t)
 
           // 轻柔包络
           gain.gain.setValueAtTime(0.0001, t)
-          gain.gain.linearRampToValueAtTime(0.6, t + 0.02)
-          gain.gain.linearRampToValueAtTime(0.4, t + dur * 0.3)
+          gain.gain.linearRampToValueAtTime(0.45, t + 0.06)
+          gain.gain.linearRampToValueAtTime(0.25, t + dur * 0.4)
           gain.gain.exponentialRampToValueAtTime(0.0001, t + dur)
 
           osc.connect(gain)

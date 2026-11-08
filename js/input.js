@@ -1,5 +1,4 @@
 // src/input.js
-import { LEVELS } from './levels.js'
 
 export class InputManager {
   constructor(canvas, renderer, uiManager, gameState, onStateChanged, onUseTool) {
@@ -18,10 +17,6 @@ export class InputManager {
     this.startX = 0
     this.startY = 0
 
-    // 调试后门
-    this.quickClickCount = 0
-    this.lastQuickClick = 0
-
     this.bindEvents()
   }
 
@@ -37,37 +32,13 @@ export class InputManager {
     if (!touch) return
     const x = touch.clientX
     const y = touch.clientY
+    this.state.resetIdle()
 
     // 按钮点击
     const btn = this.ui.hitTestButton(x, y)
     if (btn) {
       audioSystem.click()
       this.handleButton(btn.id)
-      return
-    }
-
-    // 静音按钮
-    if (this.hitSoundButton(x, y)) {
-      /* 调试跳关逻辑已移除
-      // 调试后门：500ms 内快速点击 3 次跳到下一关
-      if (!this.quickClickCount) this.quickClickCount = 0
-      if (Date.now() - this.lastQuickClick < 500) {
-        this.quickClickCount++
-      } else {
-        this.quickClickCount = 0
-      }
-      this.lastQuickClick = Date.now()
-      if (this.quickClickCount >= 2) {
-        const next = Math.min(this.state.levelIndex + 1, LEVELS.length - 1)
-        this.state.loadLevel(next)
-        this.state.gamePhase = 'playing'
-        this.quickClickCount = 0
-        return
-      }
-      */
-      // 正常切换音乐
-      globalThis.audio.toggleMusic()
-      audioSystem.click()
       return
     }
 
@@ -88,6 +59,7 @@ export class InputManager {
         this.state.requestToolByShare('bomb')
       }
       this.currentTool = null
+      this.state.activeTool = null
       this.onStateChanged()
       return
     }
@@ -108,6 +80,7 @@ export class InputManager {
         }
         this.state.selectedCell = null
         this.currentTool = null
+        this.state.activeTool = null
         this.onStateChanged()
         return
       }
@@ -177,33 +150,75 @@ export class InputManager {
     this.state.dragDirection = null
   }
 
-  hitSoundButton(x, y) {
-    const bx = this.ui.width - 60
-    const by = 100
-    const bw = 40
-    const bh = 40
-
-    return x >= bx && x <= bx + bw &&
-           y >= by && y <= by + bh
-  }
-
   handleButton(id) {
+    this.state.resetIdle()
+    if (id === 'openLevels') {
+      this.handleTouchEnd()
+      this.state.levelMenuReturnPhase = this.state.gamePhase
+      this.state.gamePhase = 'levels'
+      return
+    }
+    if (id === 'closeLevels' && this.state.gamePhase === 'levels') {
+      this.state.gamePhase = this.state.levelMenuReturnPhase || 'ready'
+      return
+    }
+    if (id.startsWith('chooseLevel_') && this.state.gamePhase === 'levels') {
+      const index = Number(id.slice('chooseLevel_'.length))
+      if (!Number.isInteger(index) || index < 0 || index > this.state.unlockedLevel || index >= this.state.levels.length) return
+      this.handleTouchEnd()
+      this.currentTool = null
+      this.state.loadLevel(index)
+      if (!this.state.needsTutorial()) this.state.startLevel()
+      this.onStateChanged()
+      return
+    }
+    if (id === 'sound') { globalThis.audio.toggleMusic(); return }
+    if (id === 'pause') {
+      this.handleTouchEnd()
+      this.state.gamePhase = 'paused'
+      this.state.pausedAt = Date.now()
+      return
+    }
+    if (id === 'resume') {
+      const elapsed = Date.now() - this.state.pausedAt
+      this.state.levelStartTime += elapsed
+      this.state.animations.forEach(anim => { anim.startTime += elapsed })
+      this.state.effects.forEach(effect => { effect.startTime += elapsed })
+      this.state.gamePhase = 'playing'
+      return
+    }
+    if (id === 'restartCampaign' && (this.state.gamePhase === 'ready' || this.state.gamePhase === 'paused')) {
+      this.handleTouchEnd()
+      this.currentTool = null
+      this.state.totalScore = 0
+      this.state.totalTimeUsed = 0
+      this.state.loadLevel(0)
+      this.state.startLevel()
+      this.onStateChanged()
+      return
+    }
     if (this.state.resolving || this.state.animations.length) return
     if (id.startsWith('tool_') && this.state.gamePhase !== 'playing') return
     this.handleTouchEnd()
-    if (!id.startsWith('tool_') || id !== 'tool_swap') this.state.selectedCell = null
+    if ((id === 'tool_bomb' || id === 'tool_swap') && this.state.activeTool === id.slice(5)) {
+      this.state.selectedCell = null
+      this.state.activeTool = null
+      this.currentTool = null
+      return
+    }
+    this.state.selectedCell = null
+    this.state.activeTool = null
     this.currentTool = null
     if (id === 'startGame') {
-      this.state.gamePhase = 'playing'
-      this.state.levelStartTime = Date.now()
+      this.state.startLevel()
       this.onStateChanged()
       return
     }
 
     if (id === 'nextLevel') {
-      const next = Math.min(this.state.levelIndex + 1, LEVELS.length - 1)
+      const next = Math.min(this.state.levelIndex + 1, this.state.levels.length - 1)
       this.state.loadLevel(next)
-      this.state.gamePhase = 'playing'
+      if (!this.state.needsTutorial()) this.state.startLevel()
       this.onStateChanged()
       return
     }
@@ -215,6 +230,7 @@ export class InputManager {
       } else {
         this.state.loadLevel(this.state.levelIndex)
       }
+      if (this.state.prepareLevels && !this.state.needsTutorial()) this.state.startLevel()
       this.onStateChanged()
       return
     }
@@ -243,6 +259,7 @@ export class InputManager {
       audioSystem.tool()
       if (this.state.tools.bomb > 0) {
         this.currentTool = 'bomb'
+        this.state.activeTool = 'bomb'
       } else {
         this.state.requestToolByShare('bomb')
       }
@@ -254,6 +271,7 @@ export class InputManager {
       audioSystem.tool()
       if (this.state.tools.swap > 0) {
         this.currentTool = 'swap'
+        this.state.activeTool = 'swap'
       } else {
         this.state.requestToolByShare('swap')
       }

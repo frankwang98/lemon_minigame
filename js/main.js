@@ -3,9 +3,25 @@ import { GameState } from './game-state.js'
 import { Renderer } from './renderer.js'
 import { UIManager } from './ui.js'
 import { InputManager } from './input.js'
+import { normalizeCampaign } from './campaign-progress.js'
+import { WECHAT_LEVELS } from './levels.js'
 import { AudioSystem } from './audio-system.js'
 
-const { windowWidth, windowHeight, pixelRatio } = wx.getSystemInfoSync()
+const { windowWidth, windowHeight, pixelRatio, safeArea } = wx.getSystemInfoSync()
+let menuBottom = 0
+try {
+  const menu = wx.getMenuButtonBoundingClientRect?.()
+  if (menu && Number.isFinite(menu.bottom)) menuBottom = menu.bottom
+} catch (error) {
+  console.warn('使用默认顶部菜单预留空间', error)
+}
+const viewOptions = {
+  native: true,
+  menuBottom,
+  safeTop: safeArea?.top ?? 24,
+  safeBottom: safeArea ? windowHeight - safeArea.bottom : 16,
+  createImage: () => wx.createImage()
+}
 
 // 逻辑尺寸（用来算布局）
 const logicalWidth = windowWidth
@@ -21,30 +37,21 @@ canvas.height = logicalHeight * pixelRatio
 // 把坐标系缩放回“逻辑尺寸”
 ctx.scale(pixelRatio, pixelRatio)
 
-const gameState = new GameState()
-const renderer = new Renderer(canvas, ctx, gameState, logicalWidth, logicalHeight)
-const uiManager = new UIManager(canvas, ctx, gameState, logicalWidth, logicalHeight)
-
-let lastTick = Date.now()
+const gameState = new GameState({ levels: WECHAT_LEVELS, lemonTypes: 5, initialTools: 1, comboLimit: 2, prepareLevels: true, hintsEnabled: true, visualFeedback: true })
+let savedRevision = gameState.progressRevision
+const renderer = new Renderer(canvas, ctx, gameState, logicalWidth, logicalHeight, viewOptions)
+const uiManager = new UIManager(canvas, ctx, gameState, logicalWidth, logicalHeight, viewOptions)
 
 function renderFrame() {
   const now = Date.now()
 
   if (hiddenAt !== null) { requestAnimationFrame(renderFrame); return }
-  if (gameState.gamePhase === 'playing') {
-    if (now - lastTick >= 1000) {
-      gameState.timeLeft = Math.max(0, gameState.timeLeft - Math.floor((now - lastTick) / 1000))
-      lastTick = now
-      if (gameState.timeLeft <= 0) {
-        gameState.gamePhase = 'gameOver'
-      }
-    }
-  } else {
-    // 非游戏进行中时，重置 tick 避免时间跳跃
-    lastTick = now
-  }
 
-  gameState.updateAnimations(now)
+  if (gameState.gamePhase === 'playing') {
+    gameState.updateAnimations(now)
+    gameState.updateHint(now)
+  }
+  if (gameState.progressRevision !== savedRevision) onStateChanged()
 
   renderer.render(now)
   uiManager.drawButtons()
@@ -53,10 +60,16 @@ function renderFrame() {
 }
 
 function onStateChanged() {
-  lastTick = Date.now()
-  try { wx.setStorageSync('lemon-match-level', gameState.levelIndex) } catch (error) {
+  try {
+    const currentLevel = gameState.gamePhase === 'levelClear' ? Math.min(gameState.levelIndex + 1, gameState.levels.length - 1) : gameState.levelIndex
+    wx.setStorageSync('lemon-match-level', currentLevel)
+    wx.setStorageSync('lemon-match-tutorials', [...gameState.seenTutorials])
+    wx.setStorageSync('lemon-match-progress', { version: 1, currentLevel,
+      unlockedLevel: gameState.unlockedLevel, bestScores: gameState.bestScores })
+  } catch (error) {
     console.warn('关卡进度保存失败', error)
   }
+  savedRevision = gameState.progressRevision
 }
 
 function onUseTool(tool, data) {
@@ -72,19 +85,40 @@ function onUseTool(tool, data) {
 
   if (tool === 'swap') {
     const { a, b } = data
-    if (!gameState.resolving && (a.col !== b.col || a.row !== b.row)) {
-      gameState.swapCells(a, b)
-      if (!gameState.resolveBoardWithAnimation(now) && !gameState.hasValidMove()) gameState.shuffleBoard()
-    }
+    gameState.useSwapAt(a, b, now)
   }
 }
 
 let savedLevel = 0
-try { savedLevel = wx.getStorageSync('lemon-match-level') } catch (error) {
+try {
+  const progress = normalizeCampaign(wx.getStorageSync('lemon-match-progress'), wx.getStorageSync('lemon-match-level'), gameState.levels.length)
+  savedLevel = progress.currentLevel
+  gameState.unlockedLevel = progress.unlockedLevel
+  gameState.bestScores = progress.bestScores
+  const tutorials = wx.getStorageSync('lemon-match-tutorials')
+  if (Array.isArray(tutorials)) gameState.seenTutorials = new Set(tutorials.filter(value => typeof value === 'string'))
+} catch (error) {
   console.warn('关卡进度读取失败', error)
 }
 gameState.loadLevel(savedLevel)
 gameState.gamePhase = 'ready'
+
+// audio system - 合成音效 + BGM
+const audioSystem = new AudioSystem()
+globalThis.audioSystem = audioSystem
+
+// 背景音乐默认关闭，用户主动开启后播放。
+
+// audio 兼容接口
+let musicOn = false
+globalThis.audio = {
+  toggleMusic() {
+    musicOn = !musicOn
+    if (musicOn) audioSystem.playBGM()
+    else audioSystem.stopBGM()
+  },
+  get enabledMusic() { return musicOn }
+}
 
 const input = new InputManager(canvas, renderer, uiManager, gameState, onStateChanged, onUseTool)
 let hiddenAt = null
@@ -98,29 +132,14 @@ wx.onShow(() => {
   if (hiddenAt !== null) {
     const elapsed = now - hiddenAt
     gameState.levelStartTime += elapsed
+    if (gameState.gamePhase === 'paused' || (gameState.gamePhase === 'levels' && gameState.levelMenuReturnPhase === 'paused')) gameState.pausedAt += elapsed
     gameState.animations.forEach(anim => { anim.startTime += elapsed })
+    gameState.effects.forEach(effect => { effect.startTime += elapsed })
   }
   hiddenAt = null
-  lastTick = now
+  gameState.resetIdle()
   if (musicOn) audioSystem.playBGM()
 })
 
+
 renderFrame()
-
-// audio system - 合成音效 + BGM
-const audioSystem = new AudioSystem()
-globalThis.audioSystem = audioSystem
-
-// 点击静音按钮切换 BGM
-audioSystem.playBGM()  // 默认开启
-
-// audio 兼容接口
-let musicOn = true
-globalThis.audio = {
-  toggleMusic() {
-    musicOn = !musicOn
-    if (musicOn) audioSystem.playBGM()
-    else audioSystem.stopBGM()
-  },
-  get enabledMusic() { return musicOn }
-}

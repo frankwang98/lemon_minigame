@@ -1,171 +1,78 @@
-// src/ui.js
-import { GAME_CONFIG } from './config.js'
+import { createLayout, card, label } from './presentation.js'
 
 export class UIManager {
-  constructor(canvas, ctx, gameState, logicalWidth, logicalHeight) {
-    this.canvas = canvas
+  constructor(canvas, ctx, state, width, height, options = {}) {
     this.ctx = ctx
-    this.state = gameState
-    this.width = logicalWidth
-    this.height = logicalHeight
+    this.state = state
+    this.width = width
+    this.height = height
+    this.layout = createLayout(width, height, options.safeTop, options.safeBottom, options)
     this.buttons = []
   }
-
-  drawSoundButton() {
-    const ctx = this.ctx
-    const x = this.width - 60
-    const y = 100
-    const w = 40
-    const h = 40
-    const r = 20
-  
-    // 背景
-    ctx.save()
-    ctx.beginPath()
-    ctx.arc(x + r, y + r, r, 0, Math.PI * 2)
-    ctx.fillStyle = '#FFCF4A'
-    ctx.shadowColor = 'rgba(0,0,0,0.22)'
-    ctx.shadowBlur = 6
-    ctx.shadowOffsetY = 3
-    ctx.fill()
-    ctx.restore()
-  
-    // 图标
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.font = '22px sans-serif'
-    ctx.fillStyle = '#3A2500'
-    // 音乐开关图标
-    const icon = (globalThis.audio && globalThis.audio.enabledMusic) ? '🔊' : '🔇'
-    ctx.fillText(icon, x + r, y + r)
-  }
-  
 
   layoutButtons() {
+    const { width: w, state: s, layout: l } = this
     this.buttons = []
-    const margin = GAME_CONFIG.buttonMargin
-    const h = GAME_CONFIG.buttonHeight
-    const fullWidth = this.width - margin * 2
-  
-    if (this.state.gamePhase === 'ready') {
-      const w = fullWidth
-      const x = margin
-      const y = this.height - 140
-      this.buttons.push({ id: 'startGame', x, y, w, h, text: '开始游戏' })
+    if (s.gamePhase === 'playing') {
+      this.buttons.push({ id: 'sound', x: l.native ? 12 : w - 126, y: l.top + (l.native ? 0 : 30), w: 64, h: 36,
+        text: globalThis.audio?.enabledMusic ? '音乐 开' : '音乐 关', quiet: true })
+      this.buttons.push({ id: 'pause', x: w - 48, y: l.top + (l.native ? 0 : 30), w: 36, h: 36, text: 'Ⅱ', quiet: true })
+      const names = { shuffle: '重排', bomb: '爆破', swap: '换位' }
+      const icons = { shuffle: '↻', bomb: '✦', swap: '⇄' }
+      Object.keys(names).forEach((key, i) => {
+        this.buttons.push({ id: `tool_${key}`, x: 20 + i * (w - 32) / 3,
+          y: l.toolsY, w: (w - 56) / 3, h: 56, text: `${icons[key]} ${names[key]}`,
+          sub: `剩余 ${s.tools[key]}`, selected: s.activeTool === key,
+          disabled: s.resolving || s.animations.length > 0 })
+      })
       return
     }
-
-    if (this.state.gamePhase === 'playing') {
-      const y = this.height - 80
-      const count = 3
-      const gap = margin
-      const w = (fullWidth - gap * (count - 1)) / count
-      let x = margin
-
-      this.buttons.push({ id: 'tool_shuffle', x, y, w, h, icon: '🔄', text: `刷新(${this.state.tools.shuffle})` })
-      x += w + gap
-      this.buttons.push({ id: 'tool_bomb', x, y, w, h, icon: '💣', text: `爆破(${this.state.tools.bomb})` })
-      x += w + gap
-      this.buttons.push({ id: 'tool_swap', x, y, w, h, icon: '🔁', text: `换位(${this.state.tools.swap})` })
+    if (s.gamePhase === 'levels') {
+      const menu = l.levelMenu
+      s.levels.forEach((level, index) => {
+        const unlocked = index <= s.unlockedLevel
+        const best = s.bestScores[index]
+        this.buttons.push({ id: `chooseLevel_${index}`,
+          x: menu.x + index % menu.columns * menu.stepX,
+          y: menu.y + Math.floor(index / menu.columns) * menu.stepY,
+          w: menu.stepX - 8, h: menu.stepY - 8,
+          text: unlocked ? String(index + 1) : '未解锁',
+          sub: unlocked ? best === undefined ? '未通关' : `最高 ${best}` : '',
+          disabled: !unlocked, selected: unlocked && index === s.levelIndex })
+      })
+      this.buttons.push({ id: 'closeLevels', x: 24, y: menu.closeY, w: w - 48, h: 40, text: '返回', quiet: true })
       return
     }
-
-    if (this.state.gamePhase === 'levelClear') {
-      const y = this.height - 120
-      const w = (fullWidth - margin) / 2
-      let x = margin
-
-      this.buttons.push({ id: 'nextLevel', x, y, w, h, text: '下一关' })
-      x += w + margin
-      this.buttons.push({ id: 'shareTool', x, y, w, h, text: '分享获得道具' })
-      return
+    const p = l.panel
+    const phase = s.gamePhase
+    const id = phase === 'ready' ? 'startGame' : phase === 'paused' ? 'resume' : phase === 'levelClear' ? 'nextLevel' : 'restart'
+    const text = phase === 'ready' ? (s.needsTutorial() ? '知道了，开始' : s.levelIndex > 0 ? `继续第 ${s.levelIndex + 1} 关` : '开始第 1 关') : phase === 'paused' ? '继续消除' : phase === 'levelClear' ? '下一关 →' : phase === 'gameComplete' ? '再玩一轮' : '重新挑战'
+    this.buttons.push({ id, x: p.x + 22, y: p.y + 143, w: p.w - 44, h: 48, text, primary: true })
+    const canRestartCampaign = l.native && s.levelIndex > 0 && (phase === 'ready' || phase === 'paused')
+    const secondaryWidth = canRestartCampaign ? (p.w - 52) / 2 : p.w - 44
+    if (canRestartCampaign) {
+      this.buttons.push({ id: 'restartCampaign', x: p.x + 22 + secondaryWidth + 8,
+        y: p.y + 201, w: secondaryWidth, h: 32, text: '从第 1 关开始', quiet: true })
     }
-
-    if (this.state.gamePhase === 'gameComplete') {
-      const y = this.height - 120
-      const w = fullWidth
-      const x = margin
-
-      this.buttons.push({ id: 'restart', x, y, w, h, text: '再玩一次' })
-      return
-    }
-
-    if (this.state.gamePhase === 'gameOver') {
-      const y = this.height - 120
-      const w = (fullWidth - margin) / 2
-      let x = margin
-
-      this.buttons.push({ id: 'restart', x, y, w, h, text: '重试' })
-      x += w + margin
-      this.buttons.push({ id: 'shareTool', x, y, w, h, text: '分享获得道具' })
-      return
-    }
+    this.buttons.push({ id: 'sound', x: p.x + 22, y: p.y + 201, w: secondaryWidth, h: 32,
+      text: globalThis.audio?.enabledMusic ? '背景音乐 · 开' : '背景音乐 · 关', quiet: true })
+    if (l.native) this.buttons.push({ id: 'openLevels', x: p.x + 22, y: p.y + 244,
+      w: p.w - 44, h: 34, text: '选择关卡 · 最佳成绩', quiet: true })
   }
 
   drawButtons() {
-    const ctx = this.ctx
     this.layoutButtons()
-    this.drawSoundButton()
-  
-    this.buttons.forEach(btn => {
-      // ⭐ 道具按钮更大：高度 +8px，字体更大
-      const isTool = btn.id.startsWith('tool_')
-      const extraH = isTool ? 8 : 0
-      const h = btn.h + extraH
-      const y = btn.y - extraH / 2
-      const r = h / 2
-  
-      // ⭐ 更饱和的柠檬橙背景 + 更强阴影
-      ctx.save()
-      ctx.beginPath()
-      ctx.moveTo(btn.x + r, y)
-      ctx.lineTo(btn.x + btn.w - r, y)
-      ctx.quadraticCurveTo(btn.x + btn.w, y, btn.x + btn.w, y + r)
-      ctx.lineTo(btn.x + btn.w, y + h - r)
-      ctx.quadraticCurveTo(btn.x + btn.w, y + h, btn.x + btn.w - r, y + h)
-      ctx.lineTo(btn.x + r, y + h)
-      ctx.quadraticCurveTo(btn.x, y + h, btn.x, y + h - r)
-      ctx.lineTo(btn.x, y + r)
-      ctx.quadraticCurveTo(btn.x, y, btn.x + r, y)
-  
-      const gradient = ctx.createLinearGradient(btn.x, y, btn.x, y + h)
-      gradient.addColorStop(0, '#FFCF4A')
-      gradient.addColorStop(1, '#FFB020')
-      ctx.fillStyle = gradient
-  
-      ctx.shadowColor = 'rgba(0,0,0,0.22)'
-      ctx.shadowBlur = 8
-      ctx.shadowOffsetY = 4
-      ctx.fill()
-      ctx.restore()
-  
-      // ⭐ 轻描边
-      ctx.lineWidth = 1
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)'
-      ctx.stroke()
-  
-      // ⭐ 字体更醒目：深棕色 + 更大字号
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillStyle = '#3A2500'
-  
-      if (btn.icon) {
-        // ⭐ 道具图标更大
-        ctx.font = isTool ? '22px sans-serif' : '18px sans-serif'
-        ctx.fillText(btn.icon, btn.x + btn.w / 2, y + h / 2 - 10)
-  
-        ctx.font = isTool ? '14px sans-serif' : '12px sans-serif'
-        ctx.fillText(btn.text, btn.x + btn.w / 2, y + h / 2 + 12)
-      } else {
-        ctx.font = '20px sans-serif'
-        ctx.fillText(btn.text, btn.x + btn.w / 2, y + h / 2)
-      }
-    })
-  }  
+    for (const b of this.buttons) {
+      const fill = b.primary || b.selected ? '#315E48' : b.quiet ? '#EAF0E3' : '#FFFFFF'
+      card(this.ctx, b.x, b.y, b.w, b.h, b.quiet ? 12 : 16, fill)
+      const color = b.disabled ? '#A4B09F' : b.primary || b.selected ? '#FFFFFF' : '#31513E'
+      label(this.ctx, b.text, b.x + b.w / 2, b.y + (b.sub ? 19 : b.h / 2), b.quiet ? 12 : 16, color, 'center', '700')
+      if (b.sub) label(this.ctx, b.sub, b.x + b.w / 2, b.y + 40, 10, color, 'center')
+    }
+  }
 
   hitTestButton(x, y) {
-    return this.buttons.find(
-      b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h
-    )
+    this.layoutButtons()
+    return this.buttons.find(b => !b.disabled && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)
   }
 }

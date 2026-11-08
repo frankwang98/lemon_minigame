@@ -1,9 +1,22 @@
 // src/game-state.js
 import { GAME_CONFIG } from './config.js'
 import { LEVELS } from './levels.js'
+import { planMatch } from './match-rules.js'
 
 export class GameState {
-  constructor() {
+  constructor(options = {}) {
+    this.levels = options.levels || LEVELS
+    this.prepareLevels = !!options.prepareLevels
+    this.seenTutorials = new Set()
+    this.unlockedLevel = 0
+    this.bestScores = {}
+    this.progressRevision = 0
+    this.hintsEnabled = !!options.hintsEnabled
+    this.visualFeedback = !!options.visualFeedback
+    this.defaultLemonTypes = options.lemonTypes || GAME_CONFIG.lemonTypes
+    this.lemonTypes = this.defaultLemonTypes
+    this.initialTools = options.initialTools ?? GAME_CONFIG.initialTools
+    this.comboLimit = options.comboLimit ?? 5
     this.cols = GAME_CONFIG.cols
     this.rows = GAME_CONFIG.rows
 
@@ -17,21 +30,23 @@ export class GameState {
     this.timeLeft = 0
 
     this.target = null
-    this.collected = [0, 0, 0, 0]
+    this.collected = Array(this.lemonTypes).fill(0)
 
     this.board = []
     this.selectedCell = null
+    this.activeTool = null
     this.animations = []
     this.resolving = false
     this.combo = 0
+    this.lastGain = 0
 
-    this.gamePhase = 'ready' // ready / playing / levelClear / gameOver / gameComplete
+    this.gamePhase = 'ready' // ready / playing / paused / levelClear / gameOver / gameComplete
 
     // 道具
     this.tools = {
-      shuffle: GAME_CONFIG.initialTools,
-      bomb: GAME_CONFIG.initialTools,
-      swap: GAME_CONFIG.initialTools
+      shuffle: this.initialTools,
+      bomb: this.initialTools,
+      swap: this.initialTools
     }
 
     // ⭐ 拖动相关状态（给 renderer 用）
@@ -41,32 +56,84 @@ export class GameState {
     this.dragDirection = null     // 'left' | 'right' | 'up' | 'down'
   }
 
+  needsTutorial() {
+    return this.prepareLevels && !!this.level.tutorial && !this.seenTutorials.has(this.level.tutorial)
+  }
+
+  startLevel() {
+    this.gamePhase = 'playing'
+    this.resetIdle()
+    this.levelStartTime = Date.now()
+    if (this.level.tutorial) this.seenTutorials.add(this.level.tutorial)
+  }
+
+  resetIdle(now = Date.now()) {
+    this.lastInteractionAt = now
+    this.hint = null
+  }
+
+  updateHint(now) {
+    if (!this.hintsEnabled || this.gamePhase !== 'playing' || this.resolving || this.animations.length ||
+        this.activeTool || this.draggingCell) return
+    if (!this.hint && now - this.lastInteractionAt >= 6500) this.hint = this.findValidMove()
+  }
+
+  recordVictory() {
+    if (!this.prepareLevels) return
+    this.unlockedLevel = Math.max(this.unlockedLevel, Math.min(this.levels.length - 1, this.levelIndex + 1))
+    this.bestScores[this.levelIndex] = Math.max(this.bestScores[this.levelIndex] ?? 0, this.score)
+    this.progressRevision++
+  }
+
   randomLemon() {
-    return Math.floor(Math.random() * GAME_CONFIG.lemonTypes)
+    return Math.floor(Math.random() * this.lemonTypes)
   }
 
   loadLevel(index) {
-    index = Math.max(0, Math.min(LEVELS.length - 1, Math.floor(Number(index) || 0)))
+    index = Math.max(0, Math.min(this.levels.length - 1, Math.floor(Number(index) || 0)))
     this.levelIndex = index
-    const level = LEVELS[index]
+    const level = this.levels[index]
+    this.lemonTypes = level.lemonTypes || this.defaultLemonTypes
 
     this.score = 0
     this.movesLeft = level.moves
-    this.timeLeft = level.time
+    this.timeLeft = level.time ?? Infinity
+    this.level = level
     this.target = level.target
-    this.collected = [0, 0, 0, 0]
+    this.specialsEnabled = !!level.specials
+    this.specials = Array.from({ length: this.rows }, () => Array(this.cols).fill(null))
+    this.ice = Array.from({ length: this.rows }, () => Array(this.cols).fill(0))
+    for (const { row, col, layers = 1 } of level.ice || []) this.ice[row][col] = layers
+    this.initialIce = this.ice.flat().reduce((sum, layers) => sum + layers, 0)
+    this.iceCleared = 0
+    this.iceCracked = Array.from({ length: this.rows }, () => Array(this.cols).fill(false))
+    this.effects = []
+    this.resetIdle()
+    this.lastSwap = []
+    this.collected = Array(this.lemonTypes).fill(0)
     this.levelStartTime = Date.now()  // 记录关卡开始时间
     this.levelTimeUsed = 0  // 重置用时
 
     this.selectedCell = null
+    this.activeTool = null
     this.animations = []
     this.resolving = false
     this.combo = 0
+    this.lastGain = 0
+    this.turnsCompleted = 0
     this.draggingCell = null
-    this.tools = { shuffle: GAME_CONFIG.initialTools, bomb: GAME_CONFIG.initialTools, swap: GAME_CONFIG.initialTools }
+    this.tools = { shuffle: this.initialTools, bomb: this.initialTools, swap: this.initialTools }
     this.initBoard()
+    if (level.fourTutorial) {
+      this.board = Array.from({ length: this.rows }, (_, r) =>
+        Array.from({ length: this.cols }, (_, c) => (r * 2 + c) % this.lemonTypes))
+      this.board[3] = [1, 0, 0, 1, 0, 2, 3]
+      this.board[2][3] = 0
+      this.board[4][4] = 2
+    }
+    for (const { row, col, direction } of level.starterSpecials || []) this.specials[row][col] = direction
 
-    this.gamePhase = index === 0 ? 'ready' : 'playing'
+    this.gamePhase = this.prepareLevels || index === 0 ? 'ready' : 'playing'
   }
 
   initBoard() {
@@ -75,7 +142,7 @@ export class GameState {
       for (let r = 0; r < this.rows; r++) {
         const row = []
         for (let c = 0; c < this.cols; c++) {
-          const choices = Array.from({ length: GAME_CONFIG.lemonTypes }, (_, type) => type)
+          const choices = Array.from({ length: this.lemonTypes }, (_, type) => type)
             .filter(type => !(c >= 2 && row[c - 1] === type && row[c - 2] === type) &&
               !(r >= 2 && this.board[r - 1][c] === type && this.board[r - 2][c] === type))
           row[c] = choices[Math.floor(Math.random() * choices.length)]
@@ -86,29 +153,29 @@ export class GameState {
     }
     // 固定可交换结构，避免极端随机源导致无限递归。
     this.board = Array.from({ length: this.rows }, (_, r) =>
-      Array.from({ length: this.cols }, (_, c) => (r + c) % GAME_CONFIG.lemonTypes))
+      Array.from({ length: this.cols }, (_, c) => (r + c) % this.lemonTypes))
     this.board[0][1] = 0
     this.board[0][2] = 1
     this.board[1][2] = 0
   }
 
   updateAnimations(now) {
+    this.effects = this.effects.filter(effect => now - effect.startTime < effect.duration)
     const completed = this.animations.filter(anim => now - anim.startTime >= anim.duration)
     this.animations = this.animations.filter(anim => now - anim.startTime < anim.duration)
     if (completed.some(anim => anim.type === 'swap')) {
       if (!this.resolveBoardWithAnimation(now)) {
-        this.resolving = false
-        if (!this.hasValidMove()) this.shuffleBoard()
-        this.checkLevelStatus()
+        this.finishResolution()
       }
     }
-    if (completed.some(anim => anim.type === 'eliminate')) {
-      this.finalizeElimination()
-      this.checkLevelStatus()
+    const elimination = completed.find(anim => anim.type === 'eliminate')
+    if (elimination) this.finalizeElimination(now, elimination.plan)
+    if (completed.some(anim => anim.type === 'fall')) {
+      if (!this.resolveBoardWithAnimation(now)) this.finishResolution()
     }
   }
 
-  hasValidMove() {
+  findValidMove() {
     for (let row = 0; row < this.rows; row++) {
       for (let col = 0; col < this.cols; col++) {
         const a = { row, col }
@@ -117,11 +184,15 @@ export class GameState {
           this.swapCells(a, b)
           const valid = this.findMatches().length > 0
           this.swapCells(a, b)
-          if (valid) return true
+          if (valid) return [a, b]
         }
       }
     }
-    return false
+    return null
+  }
+
+  hasValidMove() {
+    return !!this.findValidMove()
   }
 
   getNeighbor(cell, dir) {
@@ -155,6 +226,11 @@ export class GameState {
     const tmp = this.board[a.row][a.col]
     this.board[a.row][a.col] = this.board[b.row][b.col]
     this.board[b.row][b.col] = tmp
+    if (this.specials?.length) {
+      const special = this.specials[a.row][a.col]
+      this.specials[a.row][a.col] = this.specials[b.row][b.col]
+      this.specials[b.row][b.col] = special
+    }
   }
 
   isAdjacent(a, b) {
@@ -163,51 +239,61 @@ export class GameState {
     return dx + dy === 1
   }
 
+  findMatchGroups() {
+    const groups = []
+    const scan = (cells, direction) => {
+      let start = 0
+      for (let i = 1; i <= cells.length; i++) {
+        const first = cells[start], next = cells[i]
+        const type = this.board[first.row][first.col]
+        if (next && type !== null && this.board[next.row][next.col] === type) continue
+        if (type !== null && i - start >= 3) groups.push({ direction, cells: cells.slice(start, i) })
+        start = i
+      }
+    }
+    for (let row = 0; row < this.rows; row++) scan(Array.from({ length: this.cols }, (_, col) => ({ row, col })), 'row')
+    for (let col = 0; col < this.cols; col++) scan(Array.from({ length: this.rows }, (_, row) => ({ row, col })), 'col')
+    return groups
+  }
+
   findMatches() {
-    const matches = []
+    const cells = new Map()
+    this.findMatchGroups().forEach(group => group.cells.forEach(cell => cells.set(`${cell.row},${cell.col}`, cell)))
+    return [...cells.values()]
+  }
 
-    // 横向
-    for (let r = 0; r < this.rows; r++) {
-      let count = 1
-      for (let c = 1; c <= this.cols; c++) {
-        const curr = c < this.cols ? this.board[r][c] : null
-        const prev = this.board[r][c - 1]
-        if (curr === prev && curr !== null) {
-          count++
-        } else {
-          if (count >= 3 && prev !== null) {
-            for (let k = 0; k < count; k++) {
-              matches.push({ col: c - 1 - k, row: r })
-            }
-          }
-          count = 1
-        }
-      }
+  getGoals() {
+    const goals = []
+    if (this.target.score) goals.push({ label: '得分', current: this.score, target: this.target.score, unit: '分' })
+    if (this.target.collect) {
+      const goal = this.target.collect
+      goals.push({ label: '柠檬', current: this.collected[goal.type], target: goal.count, unit: '个柠檬' })
     }
+    if (this.target.ice) goals.push({ label: '冰层', current: this.iceCleared, target: this.initialIce, unit: '层冰' })
+    return goals
+  }
 
-    // 纵向
-    for (let c = 0; c < this.cols; c++) {
-      let count = 1
-      for (let r = 1; r <= this.rows; r++) {
-        const curr = r < this.rows ? this.board[r][c] : null
-        const prev = this.board[r - 1][c]
-        if (curr === prev && curr !== null) {
-          count++
-        } else {
-          if (count >= 3 && prev !== null) {
-            for (let k = 0; k < count; k++) {
-              matches.push({ col: c, row: r - 1 - k })
-            }
-          }
-          count = 1
-        }
+  clearIce(cells, now = Date.now()) {
+    const cracked = []
+    cells.forEach(({ row, col }) => {
+      const layers = this.ice[row][col]
+      if (layers > 0) {
+        this.ice[row][col]--
+        this.iceCracked[row][col] = layers > 1
+        this.iceCleared++
+        cracked.push({ row, col, broken: layers === 1 })
       }
+    })
+    if (this.visualFeedback && cracked.length) {
+      this.effects.push({ type: 'ice', cells: cracked, startTime: now, duration: 1000 })
     }
+  }
 
-    const key = p => `${p.col},${p.row}`
-    const map = {}
-    matches.forEach(m => { map[key(m)] = m })
-    return Object.values(map)
+  addStripeEffects(plan, now) {
+    if (!this.visualFeedback) return
+    for (const cell of plan.blasts || []) {
+      this.effects.push({ type: 'stripe', ...cell, startTime: now, duration: 340 })
+    }
   }
 
   removeMatches(matches) {
@@ -219,71 +305,80 @@ export class GameState {
         this.collected[type]++
       }
       this.board[row][col] = null
+      this.specials[row][col] = null
     })
 
-    const gained = matches.length * 10
+    const gained = matches.length * 10 * Math.max(1, Math.min(this.combo, this.comboLimit))
+    this.lastGain = gained
     this.score += gained
     this.totalScore += gained
 
     return gained
   }
 
-  applyGravity() {
-    let hasDropped = false
+  applyGravity(now = Date.now()) {
+    const cells = []
     for (let c = 0; c < this.cols; c++) {
       let writeRow = this.rows - 1
       for (let r = this.rows - 1; r >= 0; r--) {
-        if (this.board[r][c] !== null) {
-          if (writeRow !== r) {
-            hasDropped = true
-          }
-          this.board[writeRow][c] = this.board[r][c]
-          if (writeRow !== r) this.board[r][c] = null
-          writeRow--
-        }
+        if (this.board[r][c] === null) continue
+        const type = this.board[r][c]
+        this.board[writeRow][c] = type
+        this.specials[writeRow][c] = this.specials[r][c]
+        if (writeRow !== r) cells.push({ col: c, row: writeRow, fromRow: r })
+        writeRow--
       }
+      const missing = writeRow + 1
       for (let r = writeRow; r >= 0; r--) {
         this.board[r][c] = this.randomLemon()
+        this.specials[r][c] = null
+        cells.push({ col: c, row: r, fromRow: r - missing })
       }
     }
-    if (hasDropped) {
+    if (cells.length) {
+      this.animations.push({ type: 'fall', startTime: now, duration: 240, cells })
       audioSystem.drop()
     }
   }
 
   resolveBoardWithAnimation(now) {
-    const matches = this.findMatches()
-    if (!matches.length) return false
+    const groups = this.findMatchGroups()
+    if (!groups.length) return false
+    const plan = this.specialsEnabled ? planMatch(this.board, this.specials, groups, this.lastSwap)
+      : { hits: this.findMatches(), clears: this.findMatches(), creations: [] }
+    this.lastSwap = []
+    this.addStripeEffects(plan, now)
 
     this.resolving = true
+    this.combo++
     this.animations.push({
       type: 'eliminate',
       startTime: now,
       duration: 200,
-      cells: matches
+      cells: plan.clears,
+      plan
     })
 
     return true
   }
 
-  finalizeElimination() {
-    const matches = this.findMatches()
-    if (!matches.length) return
+  finalizeElimination(now = Date.now(), plan) {
+    if (!plan) { this.finishResolution(); return }
+    if (this.combo > 1) audioSystem.combo(this.combo)
+    else if (plan.clears.length >= 5) audioSystem.pop()
+    else audioSystem.ding()
+    this.clearIce(plan.hits, now)
+    this.removeMatches(plan.clears)
+    plan.creations.forEach(({ row, col, special }) => { this.specials[row][col] = special })
+    this.applyGravity(now)
+  }
 
-    if (matches.length >= 5) {
-      // audio.playCombo()   // ⭐ 连击音效
-      audioSystem.pop()
-    } else {
-      // audio.playNormal()  // ⭐ 普通消除音效
-      audioSystem.ding()
-    }
-
-    this.removeMatches(matches)
-    this.applyGravity()
-    // 恢复最初的一次交换、一次消除节奏，不自动连锁消除。
-    this.combo = 0
+  finishResolution() {
     this.resolving = false
+    this.turnsCompleted++
+    this.resetIdle()
     if (!this.hasValidMove()) this.shuffleBoard()
+    this.checkLevelStatus()
   }
 
   trySwapAndResolve(a, b, now) {
@@ -317,7 +412,11 @@ export class GameState {
       return false
     }
 
+    this.resetIdle(now)
+    this.lastSwap = [b, a]
     this.movesLeft--
+    this.combo = 0
+    this.lastGain = 0
     this.resolving = true
 
     // 成功交换动画
@@ -334,41 +433,18 @@ export class GameState {
 
   checkLevelStatus() {
     if (this.resolving || this.gamePhase !== 'playing') return
-    if (this.timeLeft <= 0) {
+    if (Number.isFinite(this.timeLeft) && this.timeLeft <= 0) {
       audioSystem.gameOver()
       this.gamePhase = 'gameOver'
       return
     }
 
-    if (this.target.score && this.score >= this.target.score) {
-      // 锁定用时
+    if (this.getGoals().every(goal => goal.current >= goal.target)) {
       this.levelTimeUsed = this.getLevelTimeUsed()
-      const isLastLevel = this.levelIndex >= LEVELS.length - 1
-      if (isLastLevel) {
-        audioSystem.victory()
-        this.gamePhase = 'gameComplete'
-      } else {
-        audioSystem.victory()
-        this.gamePhase = 'levelClear'
-      }
+      this.recordVictory()
+      audioSystem.victory()
+      this.gamePhase = this.levelIndex >= this.levels.length - 1 ? 'gameComplete' : 'levelClear'
       return
-    }
-
-    if (this.target.collect) {
-      const t = this.target.collect
-      if (this.collected[t.type] >= t.count) {
-        // 锁定用时
-        this.levelTimeUsed = this.getLevelTimeUsed()
-        const isLastLevel = this.levelIndex >= LEVELS.length - 1
-        if (isLastLevel) {
-          audioSystem.victory()
-          this.gamePhase = 'gameComplete'
-        } else {
-          audioSystem.victory()
-          this.gamePhase = 'levelClear'
-        }
-        return
-      }
     }
     if (this.movesLeft <= 0) {
       audioSystem.gameOver()
@@ -386,19 +462,32 @@ export class GameState {
 
     if (this.resolving || this.gamePhase !== 'playing') return
     this.resolving = true
-    this.removeMatches(cells)
-    this.applyGravity()
-    this.resolving = false
-    if (this.findMatches().length) this.resolveBoardWithAnimation(now)
-    else if (!this.hasValidMove()) this.shuffleBoard()
-    this.checkLevelStatus()
+    this.combo = 1
+    const plan = planMatch(this.board, this.specials, [{ cells, direction: 'row' }])
+    this.addStripeEffects(plan, now)
+    this.clearIce(plan.hits, now)
+    this.removeMatches(plan.hits)
+    this.applyGravity(now)
+  }
+
+  useSwapAt(a, b, now) {
+    if (this.resolving || this.animations.length || this.gamePhase !== 'playing' ||
+        !this.inBounds(a.col, a.row) || !this.inBounds(b.col, b.row) ||
+        (a.col === b.col && a.row === b.row)) return false
+    this.combo = 0
+    this.lastSwap = [b, a]
+    this.swapCells(a, b)
+    this.resolving = true
+    this.animations.push({ type: 'swap', startTime: now, duration: 150, from: a, to: b })
+    return true
   }
 
   shuffleBoard() {
+    this.resetIdle()
     const flat = []
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
-        flat.push(this.board[r][c])
+        flat.push({ type: this.board[r][c], special: this.specials[r][c] })
       }
     }
 
@@ -412,11 +501,18 @@ export class GameState {
     let idx = 0
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
-        this.board[r][c] = flat[idx++]
+        const piece = flat[idx++]
+        this.board[r][c] = piece.type
+        this.specials[r][c] = piece.special
       }
     }
     if (this.findMatches().length || !this.hasValidMove()) {
+      const savedSpecials = flat.filter(piece => piece.special).map(piece => piece.special)
+      this.specials = Array.from({ length: this.rows }, () => Array(this.cols).fill(null))
       this.initBoard()
+      savedSpecials.forEach((special, index) => {
+        this.specials[Math.floor(index / this.cols)][index % this.cols] = special
+      })
     }
   }
 

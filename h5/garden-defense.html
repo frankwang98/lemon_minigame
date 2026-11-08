@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>柠檬守卫 · 三消 × 塔防</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5ed;color:#233f35;font-family:system-ui,sans-serif}.garden{max-width:540px;margin:auto;padding:24px 18px 40px}.top{display:flex;justify-content:space-between;align-items:center}.top a{color:#466b52}h1{font-size:28px;margin:20px 0 8px}.eyebrow{font-size:11px;letter-spacing:2px;color:#7a8b77}.intro{font-size:13px;color:#71816f;line-height:1.8}.stats{display:flex;gap:8px;margin:18px 0}.stat{flex:1;background:white;padding:12px;border-radius:14px}.stat small{display:block;font-size:11px;color:#71816f;margin-bottom:6px}.stat strong{font-size:22px}.arena{background:#e2eadb;border-radius:20px;padding:10px}.lane{display:grid;grid-template-columns:48px 1fr 85px;align-items:center;gap:6px;padding:9px 0}.lane-name{font-size:10px}.track{height:34px;border-radius:10px;background:repeating-linear-gradient(90deg,#f2f5e9 0,#f2f5e9 18%,#dbe5cf 18%,#dbe5cf 20%);position:relative}.enemy{position:absolute;top:7px;font-size:12px;white-space:nowrap;transform:translateX(-50%)}button{font:inherit;cursor:pointer;border:0;background:#315e48;color:white;border-radius:10px;padding:10px 7px}button:disabled{opacity:.45;cursor:default}.lane button{font-size:11px}#board{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;background:#dce6d7;padding:8px;border-radius:20px;touch-action:none;user-select:none}.fruit{aspect-ratio:1;padding:0;background:#fbfcf5;font-size:clamp(21px,6vw,33px);border-radius:10px;color:#233f35}.fruit:disabled{opacity:1}.fruit.selected{box-shadow:inset 0 0 0 3px #315e48}.fruit.eliminating{animation:pop .2s ease-in forwards}@keyframes pop{to{transform:scale(.3);opacity:0}}#message{font-size:13px;line-height:1.8;min-height:48px;color:#4c6a50;margin:15px 0}.bottom{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:18px}.bottom small{font-size:11px;color:#71816f}details{font-size:12px;line-height:1.8;margin-top:20px;color:#61765f}summary{cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #bd943b;outline-offset:3px}
+</style>
+</head>
+<body><main class="garden">
+<div class="top"><span class="eyebrow">LEMON LAB / 01</span><a href="./">返回大厅 ↗</a></div>
+<h1>消除，守住小花园。</h1><p class="intro">三消 × 回合塔防 · 你走一步，虫子走一步。<br>先消除攒能量，再为三条小路布置防线。</p>
+<div class="stats"><div class="stat"><small>花园生命</small><strong id="health">8</strong></div><div class="stat"><small>柠檬能量</small><strong id="energy">12</strong></div><div class="stat"><small>防守回合</small><strong id="turn">0 / 18</strong></div></div>
+<section id="lanes" class="arena" aria-label="三条防线"></section>
+<p id="message" role="status" aria-live="polite"></p>
+<section id="board" aria-label="三消棋盘"></section>
+<div class="bottom"><small>实验玩法 · 不限时间</small><button id="restart">重新布防 ↻</button></div>
+<details><summary>怎么玩？</summary><p>点击两个相邻水果，或滑动交换。形成三个相同水果后自动消除和连锁。每 10 分转化为 1 能量，连锁有加成；无效交换不消耗回合。</p><p>初始有 12 能量，建塔花费 6，之后升级花费 10、14，最高 3 级。每级每回合造成 2 点伤害，击退敌人额外获得 2 能量。建造和升级不推进回合。</p><p>每次有效交换完全结算后，防御塔先攻击，幸存虫子再移动，第 1–12 回合有新虫子出现。虫子经过 5 次移动抵达花园，扣除 1 点生命。守完 18 回合且生命大于 0 即获胜。</p></details>
+</main><script type="module" src="./garden-defense.js"></script></body></html>

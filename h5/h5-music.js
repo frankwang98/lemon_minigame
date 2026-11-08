@@ -10,7 +10,7 @@ function stop(){enabled=false;silence();update()}
 function toggle(){if(enabled){stop();return}enabled=true;getContext();interval=setInterval(tick,360);tick();update()}
 document.addEventListener('click',e=>{if(e.target.closest('[data-hall-music]'))toggle()});
 document.addEventListener('pointerdown',()=>{if(enabled)getContext()},{passive:true});
-window.HallMusic={stop,update};
+window.HallMusic={stop,update,toggle,get enabled(){return enabled}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)silence();else if(enabled){interval=setInterval(tick,360);tick()}});
 window.addEventListener('pagehide',stop);
 document.addEventListener('DOMContentLoaded',update);

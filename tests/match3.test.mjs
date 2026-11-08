@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const dir = mkdtempSync(join(tmpdir(), 'lemon-test-'))
-for (const name of ['config', 'levels', 'game-state']) {
-  writeFileSync(join(dir, name + '.mjs'), readFileSync(new URL('../js/' + name + '.js', import.meta.url), 'utf8').replaceAll("./config.js", './config.mjs').replaceAll('./levels.js', './levels.mjs'))
+for (const name of ['config', 'levels', 'match-rules', 'game-state']) {
+  writeFileSync(join(dir, name + '.mjs'), readFileSync(new URL('../js/' + name + '.js', import.meta.url), 'utf8').replaceAll("./config.js", './config.mjs').replaceAll('./levels.js', './levels.mjs').replaceAll('./match-rules.js', './match-rules.mjs'))
 }
 globalThis.audioSystem = new Proxy({}, { get: () => () => {} })
 const { GameState } = await import(pathToFileURL(join(dir, 'game-state.mjs')))
@@ -44,7 +44,14 @@ assert.equal(state.animations[0].type, 'eliminate')
 state.updateAnimations(1350)
 assert.ok(state.score > 0)
 assert.equal(state.movesLeft, moves - 1)
+assert.equal(state.resolving, true)
+assert.equal(state.animations[0].type, 'fall')
+// A turn ends only after all cascades settle, without consuming extra moves.
+for (let now = 1600; state.resolving && now < 200000; now += 250) state.updateAnimations(now)
 assert.equal(state.resolving, false)
+assert.equal(state.findMatches().length, 0)
+assert.equal(state.movesLeft, moves - 1)
+assert.equal(state.turnsCompleted, 1)
 state.loadLevel(2)
 state.gamePhase = 'playing'
 state.collected[0] = state.target.collect.count
