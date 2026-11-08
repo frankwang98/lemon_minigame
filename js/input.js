@@ -29,10 +29,12 @@ export class InputManager {
     wx.onTouchStart(this.handleTouchStart.bind(this))
     wx.onTouchMove(this.handleTouchMove.bind(this))
     wx.onTouchEnd(this.handleTouchEnd.bind(this))
+    wx.onTouchCancel(this.handleTouchEnd.bind(this))
   }
 
   handleTouchStart(e) {
     const touch = e.touches[0]
+    if (!touch) return
     const x = touch.clientX
     const y = touch.clientY
 
@@ -69,7 +71,7 @@ export class InputManager {
       return
     }
 
-    if (this.state.resolving) return
+    if (this.state.resolving || this.state.animations.length) return
 
     // 未开始游戏不能操作棋盘
     if (this.state.gamePhase !== 'playing') return
@@ -97,6 +99,7 @@ export class InputManager {
         this.onStateChanged()
         return
       } else {
+        if (this.state.selectedCell.col === cell.col && this.state.selectedCell.row === cell.row) return
         if (this.state.tools.swap > 0) {
           this.state.tools.swap--
           this.onUseTool('swap', { a: this.state.selectedCell, b: cell })
@@ -128,6 +131,7 @@ export class InputManager {
     if (!this.dragging || !this.startCell) return
 
     const touch = e.touches[0]
+    if (!touch) return
     const x = touch.clientX
     const y = touch.clientY
 
@@ -184,8 +188,14 @@ export class InputManager {
   }
 
   handleButton(id) {
+    if (this.state.resolving || this.state.animations.length) return
+    if (id.startsWith('tool_') && this.state.gamePhase !== 'playing') return
+    this.handleTouchEnd()
+    if (!id.startsWith('tool_') || id !== 'tool_swap') this.state.selectedCell = null
+    this.currentTool = null
     if (id === 'startGame') {
       this.state.gamePhase = 'playing'
+      this.state.levelStartTime = Date.now()
       this.onStateChanged()
       return
     }

@@ -30,6 +30,7 @@ let lastTick = Date.now()
 function renderFrame() {
   const now = Date.now()
 
+  if (hiddenAt !== null) { requestAnimationFrame(renderFrame); return }
   if (gameState.gamePhase === 'playing') {
     if (now - lastTick >= 1000) {
       gameState.timeLeft = Math.max(0, gameState.timeLeft - Math.floor((now - lastTick) / 1000))
@@ -43,17 +44,7 @@ function renderFrame() {
     lastTick = now
   }
 
-  if (gameState.animations.length) {
-    gameState.animations = gameState.animations.filter(anim => {
-      const t = now - anim.startTime
-      return t < anim.duration
-    })
-
-    if (gameState.resolving && !gameState.animations.some(a => a.type === 'eliminate')) {
-      gameState.finalizeElimination()
-      gameState.checkLevelStatus()
-    }
-  }
+  gameState.updateAnimations(now)
 
   renderer.render(now)
   uiManager.drawButtons()
@@ -61,7 +52,12 @@ function renderFrame() {
   requestAnimationFrame(renderFrame)
 }
 
-function onStateChanged() {}
+function onStateChanged() {
+  lastTick = Date.now()
+  try { wx.setStorageSync('lemon-match-level', gameState.levelIndex) } catch (error) {
+    console.warn('关卡进度保存失败', error)
+  }
+}
 
 function onUseTool(tool, data) {
   const now = Date.now()
@@ -76,13 +72,38 @@ function onUseTool(tool, data) {
 
   if (tool === 'swap') {
     const { a, b } = data
-    if (!gameState.resolving) gameState.swapCells(a, b)
+    if (!gameState.resolving && (a.col !== b.col || a.row !== b.row)) {
+      gameState.swapCells(a, b)
+      if (!gameState.resolveBoardWithAnimation(now) && !gameState.hasValidMove()) gameState.shuffleBoard()
+    }
   }
 }
 
-gameState.loadLevel(0)
+let savedLevel = 0
+try { savedLevel = wx.getStorageSync('lemon-match-level') } catch (error) {
+  console.warn('关卡进度读取失败', error)
+}
+gameState.loadLevel(savedLevel)
+gameState.gamePhase = 'ready'
 
-new InputManager(canvas, renderer, uiManager, gameState, onStateChanged, onUseTool)
+const input = new InputManager(canvas, renderer, uiManager, gameState, onStateChanged, onUseTool)
+let hiddenAt = null
+wx.onHide(() => {
+  hiddenAt = Date.now()
+  input.handleTouchEnd()
+  audioSystem.stopBGM()
+})
+wx.onShow(() => {
+  const now = Date.now()
+  if (hiddenAt !== null) {
+    const elapsed = now - hiddenAt
+    gameState.levelStartTime += elapsed
+    gameState.animations.forEach(anim => { anim.startTime += elapsed })
+  }
+  hiddenAt = null
+  lastTick = now
+  if (musicOn) audioSystem.playBGM()
+})
 
 renderFrame()
 
@@ -97,9 +118,9 @@ audioSystem.playBGM()  // 默认开启
 let musicOn = true
 globalThis.audio = {
   toggleMusic() {
-    audioSystem.toggleBGM()
     musicOn = !musicOn
-    this.enabledMusic = musicOn
+    if (musicOn) audioSystem.playBGM()
+    else audioSystem.stopBGM()
   },
   get enabledMusic() { return musicOn }
 }

@@ -46,6 +46,7 @@ export class GameState {
   }
 
   loadLevel(index) {
+    index = Math.max(0, Math.min(LEVELS.length - 1, Math.floor(Number(index) || 0)))
     this.levelIndex = index
     const level = LEVELS[index]
 
@@ -61,27 +62,49 @@ export class GameState {
     this.animations = []
     this.resolving = false
     this.combo = 0
+    this.draggingCell = null
+    this.tools = { shuffle: GAME_CONFIG.initialTools, bomb: GAME_CONFIG.initialTools, swap: GAME_CONFIG.initialTools }
     this.initBoard()
 
     this.gamePhase = index === 0 ? 'ready' : 'playing'
   }
 
   initBoard() {
-    this.board = []
-    for (let r = 0; r < this.rows; r++) {
-      const row = []
-      for (let c = 0; c < this.cols; c++) {
-        let type
-        do {
-          type = this.randomLemon()
-          row[c] = type
-        } while (this.causesImmediateMatch(c, r, row, this.board))
+    for (let attempt = 0; attempt < 100; attempt++) {
+      this.board = []
+      for (let r = 0; r < this.rows; r++) {
+        const row = []
+        for (let c = 0; c < this.cols; c++) {
+          const choices = Array.from({ length: GAME_CONFIG.lemonTypes }, (_, type) => type)
+            .filter(type => !(c >= 2 && row[c - 1] === type && row[c - 2] === type) &&
+              !(r >= 2 && this.board[r - 1][c] === type && this.board[r - 2][c] === type))
+          row[c] = choices[Math.floor(Math.random() * choices.length)]
+        }
+        this.board.push(row)
       }
-      this.board.push(row)
+      if (this.hasValidMove()) return
     }
-    for (let attempts = 0; !this.hasValidMove() && attempts < 100; attempts++) {
-      this.initBoard()
-      return
+    // 固定可交换结构，避免极端随机源导致无限递归。
+    this.board = Array.from({ length: this.rows }, (_, r) =>
+      Array.from({ length: this.cols }, (_, c) => (r + c) % GAME_CONFIG.lemonTypes))
+    this.board[0][1] = 0
+    this.board[0][2] = 1
+    this.board[1][2] = 0
+  }
+
+  updateAnimations(now) {
+    const completed = this.animations.filter(anim => now - anim.startTime >= anim.duration)
+    this.animations = this.animations.filter(anim => now - anim.startTime < anim.duration)
+    if (completed.some(anim => anim.type === 'swap')) {
+      if (!this.resolveBoardWithAnimation(now)) {
+        this.resolving = false
+        if (!this.hasValidMove()) this.shuffleBoard()
+        this.checkLevelStatus()
+      }
+    }
+    if (completed.some(anim => anim.type === 'eliminate')) {
+      this.finalizeElimination()
+      this.checkLevelStatus()
     }
   }
 
@@ -265,7 +288,8 @@ export class GameState {
 
   trySwapAndResolve(a, b, now) {
     // 非相邻 → 抖动提示
-    if (this.resolving || this.gamePhase !== 'playing') return false
+    if (this.resolving || this.animations.length || this.gamePhase !== 'playing' ||
+        !this.inBounds(a.col, a.row) || !this.inBounds(b.col, b.row)) return false
     if (!this.isAdjacent(a, b)) {
       this.animations.push({
         type: 'shake',
@@ -309,7 +333,7 @@ export class GameState {
   }
 
   checkLevelStatus() {
-    if (this.resolving) return
+    if (this.resolving || this.gamePhase !== 'playing') return
     if (this.timeLeft <= 0) {
       audioSystem.gameOver()
       this.gamePhase = 'gameOver'
@@ -399,7 +423,7 @@ export class GameState {
   requestToolByShare(tool) {
     wx.shareAppMessage({
       title: '柠檬大消除',
-      imageUrl: 'assets/images/share.png',
+      imageUrl: 'images/lemon1.png',
       success: () => {
         this.tools[tool]++
       }

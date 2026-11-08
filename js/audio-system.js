@@ -7,6 +7,8 @@ export class AudioSystem {
       this.bgmPaused = false
       this.bgmOsc = []
       this.bgmGain = null
+      this.bgmTimer = null
+      this.bgmGeneration = 0
 
       // 全局音量控制
       this.master = this.ctx.createGain()
@@ -23,8 +25,9 @@ export class AudioSystem {
 
     // 播放 BGM（欢快旋律）
     playBGM() {
-      // 先停止之前的，避免多重声音
+      if (!this.enabled || this.bgmPlaying) return
       this.stopBGM()
+      const generation = this.bgmGeneration
 
       // 先设置状态再播放
       this.bgmPlaying = true
@@ -57,8 +60,7 @@ export class AudioSystem {
 
       // 循环播放
       const loopMelody = () => {
-        if (!this.bgmPlaying || this.bgmPaused) {
-          this.bgmPlaying = false
+        if (generation !== this.bgmGeneration || !this.bgmPlaying || this.bgmPaused) {
           return
         }
 
@@ -74,7 +76,6 @@ export class AudioSystem {
 
           const osc = this.ctx.createOscillator()
           const gain = this.ctx.createGain()
-          const env = this.ctx.createGain()
 
           osc.type = 'triangle'
           osc.frequency.setValueAtTime(note, t)
@@ -92,11 +93,17 @@ export class AudioSystem {
           osc.stop(t + dur)
 
           this.bgmOsc.push(osc)
+          osc.onended = () => {
+            const index = this.bgmOsc.indexOf(osc)
+            if (index >= 0) this.bgmOsc.splice(index, 1)
+            osc.disconnect()
+            gain.disconnect()
+          }
           t += dur
         })
 
         // 下一轮循环
-        setTimeout(loopMelody, melody.reduce((a, b) => a + b.dur, 0) * 1000)
+        this.bgmTimer = setTimeout(loopMelody, melody.reduce((a, b) => a + b.dur, 0) * 1000)
       }
 
       this.bgmPlaying = true
@@ -104,11 +111,19 @@ export class AudioSystem {
     }
 
     stopBGM() {
+      this.bgmGeneration++
+      clearTimeout(this.bgmTimer)
+      this.bgmTimer = null
       this.bgmPlaying = false
       this.bgmPaused = true
+      if (this.bgmGain) {
+        this.bgmGain.gain.value = 0
+        this.bgmGain.disconnect()
+        this.bgmGain = null
+      }
       // 立即停止所有振荡器
       this.bgmOsc.forEach(osc => {
-        try { osc.stop() } catch(e) {}
+        try { osc.stop(); osc.disconnect() } catch(e) {}
       })
       this.bgmOsc = []
     }

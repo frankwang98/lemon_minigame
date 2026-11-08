@@ -1,7 +1,6 @@
-import {GameState} from './js/game-state.js'
-import {TowerDefense} from './js/tower-defense.js'
-import {GAME_CONFIG} from './js/config.js'
-import {LEVELS} from './js/levels.js'
+import {GameState} from '../js/game-state.js'
+import {GAME_CONFIG} from '../js/config.js'
+import {LEVELS} from '../js/levels.js'
 const $=id=>document.getElementById(id)
 const canvas=$('game'),ctx=canvas.getContext('2d')
 const width=390,height=700
@@ -16,19 +15,19 @@ $('matchSound').addEventListener('click',()=>{audioEnabled=!audioEnabled;syncAud
 canvas.addEventListener('pointerdown',unlockAudio,{passive:true});
 
 globalThis.wx={shareAppMessage(){alert('网页版本不支持微信分享领取道具')}}
-let scene='home',last=performance.now(),pointer=null,selectedTool=null,match=new GameState(),tower=new TowerDefense(width,height)
+let scene='home',last=performance.now(),pointer=null,selectedTool=null,match=new GameState()
 const saved=Number(localStorage.getItem('lemon-match-level')||0)
 match.loadLevel(Math.min(Math.max(saved,0),LEVELS.length-1))
 function home(){window.HallMusic?.stop();$('hallTitle').textContent='🍋 柠檬小游戏厅';scene='home';$('tiles').style.display='grid';$('gameArea').classList.remove('active');$('homeTop').hidden=true;$('intro').hidden=false}
 function start(type){if(type==='catch'){window.location.href='./lemon-catch.html';return}if(type==='tower'){window.location.href='./tower-defense-3.html';return}scene=type;$('hallTitle').textContent='🍋 柠檬小游戏厅';$('tiles').style.display='none';$('gameArea').classList.add('active');$('homeTop').hidden=false;$('intro').hidden=true;$('instructions').textContent=type==='match'?'拖动相邻柠檬交换；底部可使用道具':'选择底部防御塔，点击道路外空地建造；点已有塔升级或出售';last=performance.now()}
 document.querySelectorAll('[data-game]').forEach(b=>b.addEventListener('click',()=>start(b.dataset.game)))
 $('homeTop').addEventListener('click',home)
-$('restart').addEventListener('click',()=>{if(scene==='tower')tower.reset();else if(scene==='match'){match.loadLevel(match.levelIndex);match.gamePhase='playing'}})
+$('restart').addEventListener('click',()=>{if(scene==='match'){match.loadLevel(match.levelIndex);match.gamePhase='playing'}})
 const grid={x:16,y:175,size:(width-32)/7}
 function cell(x,y){const col=Math.floor((x-grid.x)/grid.size),row=Math.floor((y-grid.y)/grid.size);return col>=0&&col<7&&row>=0&&row<7?{col,row}:null}
 function coords(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*width/r.width,y:(e.clientY-r.top)*height/r.height}}
 let swappedOnDrag=false
-canvas.addEventListener('pointerdown',e=>{if(scene==='home')return; if(scene==='match'&&e.pointerType==='touch'&&e.clientX>window.innerWidth-28){pointer=null;return;}canvas.setPointerCapture(e.pointerId);const p=coords(e);pointer=p;swappedOnDrag=false;if(scene==='tower')tower.touch(p.x,p.y)})
+canvas.addEventListener('pointerdown',e=>{if(scene==='home')return; if(scene==='match'&&e.pointerType==='touch'&&e.clientX>window.innerWidth-28){pointer=null;return;}canvas.setPointerCapture(e.pointerId);const p=coords(e);pointer=p;swappedOnDrag=false;})
 canvas.addEventListener('pointermove',e=>{
  if(scene!=='match'||!pointer||match.gamePhase!=='playing'||match.resolving||selectedTool)return
  const p=coords(e),a=cell(pointer.x,pointer.y)
@@ -57,15 +56,10 @@ function text(t,x,y,size=16,color='#3B5037',align='center'){ctx.fillStyle=color;
 function matchDraw(now,dt){
  ctx.fillStyle='#FFFAEB';ctx.fillRect(0,0,width,height)
  if(match.gamePhase==='playing'){match.timeLeft=Math.max(0,match.timeLeft-dt);if(match.timeLeft<=0){match.gamePhase='gameOver'}}
- if(match.animations.length){
-  const completed=match.animations.filter(a=>Date.now()-a.startTime>=a.duration)
-  match.animations=match.animations.filter(a=>Date.now()-a.startTime<a.duration)
-  if(completed.some(a=>a.type==='swap')&&match.resolving)match.resolveBoardWithAnimation(Date.now())
-  if(completed.some(a=>a.type==='eliminate')){match.finalizeElimination();match.checkLevelStatus()}
- }
+ match.updateAnimations(Date.now())
  text('🍋 柠檬大消除',width/2,55,28)
  text('第 '+(match.levelIndex+1)+' 关  ·  '+Math.ceil(match.timeLeft)+' 秒  ·  '+match.movesLeft+' 步',width/2,92,17)
- text('得分 '+match.score+' / 目标 '+(match.target.score||match.target.collect?.count||0),width/2,125,18)
+ text(match.target.collect?'收集柠檬 '+match.collected[match.target.collect.type]+' / '+match.target.collect.count:'得分 '+match.score+' / 目标 '+match.target.score,width/2,125,18)
  ctx.fillStyle='#F5EBCF';ctx.fillRect(9,168,width-18,grid.size*7+14)
  const icons=['🍋','🍊','🍈']
  for(let r=0;r<7;r++)for(let c=0;c<7;c++){
@@ -84,5 +78,5 @@ function matchDraw(now,dt){
   text(match.gamePhase==='ready'?'点击画面开始':match.gamePhase==='levelClear'?'点击画面进入下一关':'点击画面重新开始',width/2,352,16)
  }
 }
-function loop(now){const dt=Math.min((now-last)/1000,.05);last=now;if(scene==='match')matchDraw(now,dt);if(scene==='tower') {tower.update(dt);tower.draw(ctx)}requestAnimationFrame(loop)}
+function loop(now){const dt=Math.min((now-last)/1000,.05);last=now;if(scene==='match')matchDraw(now,dt);requestAnimationFrame(loop)}
 requestAnimationFrame(loop)

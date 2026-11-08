@@ -80,7 +80,9 @@ export class Renderer {
     ctx.fillText(`🕒 时间：${this.state.timeLeft}s     🌀 步数：${this.state.movesLeft}`, centerX, y)
     y += 28
 
-    ctx.fillText(`🎯 目标：${this.state.target.score} 分`, centerX, y)
+    ctx.fillText(this.state.target.collect
+      ? `🎯 收集柠檬 ${this.state.collected[this.state.target.collect.type]} / ${this.state.target.collect.count}`
+      : `🎯 目标：${this.state.target.score} 分`, centerX, y)
     y += 38
 
     ctx.font = '25px sans-serif'
@@ -191,12 +193,12 @@ export class Renderer {
 
           if (anim.type === 'swap') {
             if (anim.from.col === c && anim.from.row === r) {
-              cx += (anim.to.col - anim.from.col) * this.cellSize * tt
-              cy += (anim.to.row - anim.from.row) * this.cellSize * tt
+              cx += (anim.to.col - anim.from.col) * this.cellSize * (tt - 1)
+              cy += (anim.to.row - anim.from.row) * this.cellSize * (tt - 1)
             }
             if (anim.to.col === c && anim.to.row === r) {
-              cx += (anim.from.col - anim.to.col) * this.cellSize * tt
-              cy += (anim.from.row - anim.to.row) * this.cellSize * tt
+              cx += (anim.from.col - anim.to.col) * this.cellSize * (tt - 1)
+              cy += (anim.from.row - anim.to.row) * this.cellSize * (tt - 1)
             }
           }
 
@@ -326,7 +328,9 @@ export class Renderer {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.font = '24px sans-serif'
-    ctx.fillText('点击下方按钮开始游戏', this.width / 2, this.height / 2)
+    ctx.fillText(`第 ${this.state.levelIndex + 1} 关 · 开始挑战`, this.width / 2, this.height / 2)
+    ctx.font = '16px sans-serif'
+    ctx.fillText('滑动交换相邻水果，三个相同即可消除', this.width / 2, this.height / 2 + 36)
   }
 
   render(now) {

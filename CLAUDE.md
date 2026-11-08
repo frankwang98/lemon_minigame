@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Key Commands
 
-由于是微信小游戏，无本地 lint/test 命令。开发时使用微信开发者工具预览。
+逻辑检查：`node tests/match3.test.mjs`。微信端使用开发者工具预览；H5 源码位于 `h5/`，`sh scripts/build-h5.sh` 生成 Pages 发布目录 `dist/`。
 
 ## Architecture
 
@@ -38,7 +38,7 @@ js/
 
 ## Important Notes
 
-- `audio.js` 和 `audio-system.js` 是两个独立音频模块，功能不同
+- 微信音频统一由 `audio-system.js` 管理；H5 音乐由 `h5/h5-music.js` 管理
 - 微信小游戏使用 `wx.onTouchStart/Move/End` 而非 DOM 事件
 - Canvas 需处理 `pixelRatio` 适配高清屏
 - 柠檬图片异步加载（`imagesLoaded` 标志）
