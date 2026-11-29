@@ -13,6 +13,7 @@ export function planMatch(board, specials, groups, preferred = []) {
     if (!special || activated.has(id)) continue
     activated.add(id)
     const add = (row, col) => {
+      if (board[row][col] === null) return
       const next = { row, col }, nextKey = key(next)
       if (!hits.has(nextKey)) { hits.set(nextKey, next); queue.push(next) }
     }

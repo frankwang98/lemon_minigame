@@ -1,3 +1,4 @@
+import { CHAPTER_SIZE } from './levels.js'
 // src/input.js
 
 export class InputManager {
@@ -155,7 +156,13 @@ export class InputManager {
     if (id === 'openLevels') {
       this.handleTouchEnd()
       this.state.levelMenuReturnPhase = this.state.gamePhase
+      this.state.levelPage = Math.floor(this.state.levelIndex / CHAPTER_SIZE)
       this.state.gamePhase = 'levels'
+      return
+    }
+    if (this.state.gamePhase === 'levels' && (id === 'previousLevelPage' || id === 'nextLevelPage')) {
+      const delta = id === 'nextLevelPage' ? 1 : -1
+      this.state.levelPage = Math.max(0, Math.min(Math.ceil(this.state.levels.length / CHAPTER_SIZE) - 1, this.state.levelPage + delta))
       return
     }
     if (id === 'closeLevels' && this.state.gamePhase === 'levels') {
@@ -193,7 +200,7 @@ export class InputManager {
       this.state.totalScore = 0
       this.state.totalTimeUsed = 0
       this.state.loadLevel(0)
-      this.state.startLevel()
+      if (!this.state.needsTutorial()) this.state.startLevel()
       this.onStateChanged()
       return
     }
@@ -216,7 +223,7 @@ export class InputManager {
     }
 
     if (id === 'nextLevel') {
-      const next = Math.min(this.state.levelIndex + 1, this.state.levels.length - 1)
+      const next = this.state.nextLevelIndex()
       this.state.loadLevel(next)
       if (!this.state.needsTutorial()) this.state.startLevel()
       this.onStateChanged()

@@ -21,7 +21,7 @@ js/
 ├── input.js       # 输入管理（触摸事件、拖动交换）
 ├── audio-system.js # 音效系统（Web Audio API 合成音效）
 ├── config.js      # 游戏配置（格子大小、颜色、图片路径）
-└── levels.js     # 关卡配置（微信 30 关，H5 10 关）
+└── levels.js     # 关卡配置（微信 100 关，H5 10 关）
 ```
 
 ### Game Loop

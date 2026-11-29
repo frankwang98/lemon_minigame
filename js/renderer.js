@@ -1,3 +1,4 @@
+import { CHAPTER_SIZE, FRUIT_NAMES, WECHAT_CHAPTERS } from './levels.js'
 import { drawFruit } from './fruit-art.js'
 import { GAME_CONFIG } from './config.js'
 import { createLayout, card, label } from './presentation.js'
@@ -40,13 +41,13 @@ export class Renderer {
     const statusHeight = l.native ? 44 : 68
     card(ctx, 16, statusY, this.width - 32, statusHeight, 16, '#FFFFFF')
     const goals = s.getGoals()
-    label(ctx, goals.map(goal => goal.label === '得分' ? '目标得分' : goal.label === '冰层' ? '清除冰层' : '收集柠檬').join(' · '),
+    label(ctx, goals.map(goal => goal.label === '得分' ? '目标得分' : goal.label === '冰层' ? '清除冰层' : `收集${goal.label}`).join(' · '),
       30, statusY + (l.native ? 11 : 14), 11, '#758579')
     const values = goals.map(goal => `${Math.min(goal.current, goal.target)} / ${goal.target}`).join(' · ')
     label(ctx, values, 30, statusY + (l.native ? 30 : 43), goals.length > 1 ? 17 : 20, '#233F35', 'left', '700')
     label(ctx, '剩余步数', this.width - 30, statusY + (l.native ? 11 : 14), 11, '#758579', 'right')
     label(ctx, s.movesLeft, this.width - 30, statusY + (l.native ? 30 : 43), 25, s.movesLeft <= 5 ? '#BC603D' : '#233F35', 'right', '700')
-    card(ctx, l.gridX - 8, l.gridY - 8, l.gridSize + 16, l.gridSize + 16, 22, '#DCE6D7')
+    if (!s.level.mask) card(ctx, l.gridX - 8, l.gridY - 8, l.gridSize + 16, l.gridSize + 16, 22, '#DCE6D7')
     this.drawBoard(now)
     if (l.native) this.drawFeedback(goals)
     else {
@@ -94,6 +95,7 @@ export class Renderer {
     ctx.clip()
     const inset = l.native ? 1 : 2
     for (let r = 0; r < s.rows; r++) for (let c = 0; c < s.cols; c++) {
+      if (!s.inBounds(c, r)) continue
       card(ctx, l.gridX + c * size + inset, l.gridY + r * size + inset, size - inset * 2, size - inset * 2, 10,
         s.ice[r][c] ? '#D7EAF0' : (r + c) % 2 ? '#EEF3E7' : '#F8FAF3')
       if (s.ice[r][c]) {
@@ -186,7 +188,7 @@ export class Renderer {
     }
     if (l.native) this.drawBoardEffects(now)
     if (s.hint && s.gamePhase === 'playing' && !s.resolving && !s.activeTool) {
-      ctx.strokeStyle = `rgba(74,132,83,${.5 + Math.sin(now / 300) * .25})`
+      ctx.strokeStyle = `rgba(74,132,83,${.5 + Math.sin(now / CHAPTER_SIZE0) * .25})`
       ctx.lineWidth = 3
       for (const cell of s.hint) ctx.strokeRect(l.gridX + cell.col * size + 3, l.gridY + cell.row * size + 3, size - 6, size - 6)
     }
@@ -239,9 +241,16 @@ export class Renderer {
 
   drawLevelMenu() {
     const { ctx, state: s, layout: l } = this
-    label(ctx, '关卡选择', this.width / 2, l.top + 22, 26, '#233F35', 'center', '700')
-    label(ctx, `已解锁 ${s.unlockedLevel + 1} / ${s.levels.length} 关 · 卡片显示最高分`, this.width / 2, l.top + 49, 12, '#71816F', 'center')
-    label(ctx, '选关会重新开始该关；返回可保留当前棋盘', this.width / 2, l.levelMenu.closeY - 16, 11, '#71816F', 'center')
+    label(ctx, WECHAT_CHAPTERS[s.levelPage]?.title || '关卡选择', this.width / 2, l.top + 22, 26, '#233F35', 'center', '700')
+    const start = s.levelPage * CHAPTER_SIZE
+    const cleared = s.levels.slice(start, start + CHAPTER_SIZE)
+      .filter((_, index) => s.completed.has(start + index)).length
+    label(ctx, `第 ${s.levelPage + 1} 章 · 第 ${start + 1}–${start + CHAPTER_SIZE} 关 · ${cleared}/${CHAPTER_SIZE} 已通关`,
+      this.width / 2, l.top + 49, 12, '#71816F', 'center')
+    label(ctx, WECHAT_CHAPTERS[s.levelPage].tip, this.width / 2, l.top + 78, 12, '#45664C', 'center')
+    label(ctx, '滑动凑三连，连锁不扣步；双目标须全部完成。', this.width / 2, l.top + 102, 12, '#45664C', 'center')
+    const status = start > s.unlockedLevel ? '通关上一章全部十关后开放' : start + CHAPTER_SIZE === s.levels.length ? '通关本章十关，完成全部挑战' : '通关本章全部十关，即可开放下一章'
+    label(ctx, status, this.width / 2, l.levelMenu.closeY - 20, 12, '#71816F', 'center')
   }
 
   drawOverlay() {
@@ -273,11 +282,11 @@ export class Renderer {
   }
 
   nextLevelPreview() {
-    const next = this.state.levels[this.state.levelIndex + 1]
+    const next = this.state.levels[this.state.nextLevelIndex()]
     if (!next) return ''
     const goals = []
     if (next.target.score) goals.push(`${next.target.score}分`)
-    if (next.target.collect) goals.push(`${next.target.collect.count}个柠檬`)
+    if (next.target.collect) goals.push(`${next.target.collect.count}个${FRUIT_NAMES[next.target.collect.type]}`)
     if (next.target.ice) goals.push('清除冰层')
     return `下关：${goals.join(' + ')} · ${next.moves}步`
   }

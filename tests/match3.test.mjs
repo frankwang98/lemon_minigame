@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const dir = mkdtempSync(join(tmpdir(), 'lemon-test-'))
-for (const name of ['config', 'levels', 'match-rules', 'game-state']) {
-  writeFileSync(join(dir, name + '.mjs'), readFileSync(new URL('../js/' + name + '.js', import.meta.url), 'utf8').replaceAll("./config.js", './config.mjs').replaceAll('./levels.js', './levels.mjs').replaceAll('./match-rules.js', './match-rules.mjs'))
+for (const name of ['config', 'levels', 'campaign-progress', 'match-rules', 'game-state']) {
+  writeFileSync(join(dir, name + '.mjs'), readFileSync(new URL('../js/' + name + '.js', import.meta.url), 'utf8').replaceAll("./config.js", './config.mjs').replaceAll('./levels.js', './levels.mjs').replaceAll('./match-rules.js', './match-rules.mjs').replaceAll('./campaign-progress.js', './campaign-progress.mjs'))
 }
 globalThis.audioSystem = new Proxy({}, { get: () => () => {} })
 const { GameState } = await import(pathToFileURL(join(dir, 'game-state.mjs')))

@@ -4,7 +4,7 @@ import { Renderer } from './renderer.js'
 import { UIManager } from './ui.js'
 import { InputManager } from './input.js'
 import { normalizeCampaign } from './campaign-progress.js'
-import { WECHAT_LEVELS } from './levels.js'
+import { CHAPTER_SIZE, WECHAT_LEVELS } from './levels.js'
 import { AudioSystem } from './audio-system.js'
 
 const { windowWidth, windowHeight, pixelRatio, safeArea } = wx.getSystemInfoSync()
@@ -61,11 +61,11 @@ function renderFrame() {
 
 function onStateChanged() {
   try {
-    const currentLevel = gameState.gamePhase === 'levelClear' ? Math.min(gameState.levelIndex + 1, gameState.levels.length - 1) : gameState.levelIndex
+    const currentLevel = gameState.gamePhase === 'levelClear' ? gameState.nextLevelIndex() : gameState.levelIndex
     wx.setStorageSync('lemon-match-level', currentLevel)
     wx.setStorageSync('lemon-match-tutorials', [...gameState.seenTutorials])
-    wx.setStorageSync('lemon-match-progress', { version: 1, currentLevel,
-      unlockedLevel: gameState.unlockedLevel, bestScores: gameState.bestScores })
+    wx.setStorageSync('lemon-match-progress', { version: 2, currentLevel,
+      completed: [...gameState.completed], bestScores: gameState.bestScores })
   } catch (error) {
     console.warn('关卡进度保存失败', error)
   }
@@ -91,9 +91,10 @@ function onUseTool(tool, data) {
 
 let savedLevel = 0
 try {
-  const progress = normalizeCampaign(wx.getStorageSync('lemon-match-progress'), wx.getStorageSync('lemon-match-level'), gameState.levels.length)
+  const progress = normalizeCampaign(wx.getStorageSync('lemon-match-progress'), wx.getStorageSync('lemon-match-level'), gameState.levels.length, CHAPTER_SIZE)
   savedLevel = progress.currentLevel
   gameState.unlockedLevel = progress.unlockedLevel
+  gameState.completed = progress.completed
   gameState.bestScores = progress.bestScores
   const tutorials = wx.getStorageSync('lemon-match-tutorials')
   if (Array.isArray(tutorials)) gameState.seenTutorials = new Set(tutorials.filter(value => typeof value === 'string'))
@@ -132,7 +133,8 @@ wx.onShow(() => {
   if (hiddenAt !== null) {
     const elapsed = now - hiddenAt
     gameState.levelStartTime += elapsed
-    if (gameState.gamePhase === 'paused' || (gameState.gamePhase === 'levels' && gameState.levelMenuReturnPhase === 'paused')) gameState.pausedAt += elapsed
+    const phase = gameState.gamePhase
+    if (phase === 'paused' || (phase === 'levels' && gameState.levelMenuReturnPhase === 'paused')) gameState.pausedAt += elapsed
     gameState.animations.forEach(anim => { anim.startTime += elapsed })
     gameState.effects.forEach(effect => { effect.startTime += elapsed })
   }

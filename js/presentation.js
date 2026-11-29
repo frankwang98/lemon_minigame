@@ -16,7 +16,7 @@ export function createLayout(width, height, safeTop = 24, safeBottom = 16, optio
   const feedbackY = gridY + gridSize + 12
   const feedbackHeight = Math.min(52, toolsY - feedbackY - 12)
   const gridX = (width - gridSize) / 2
-  const levelMenu = { x: 16, y: contentTop + 72, columns: 5,
+  const levelMenu = { x: 16, y: contentTop + 128, columns: 5,
     stepX: (width - 24) / 5,
     stepY: Math.min(74, (height - bottom - contentTop - 142) / 6),
     closeY: height - bottom - 44 }

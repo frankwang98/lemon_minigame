@@ -1,6 +1,7 @@
+import { unlockedThrough } from './campaign-progress.js'
 // src/game-state.js
 import { GAME_CONFIG } from './config.js'
-import { LEVELS } from './levels.js'
+import { CHAPTER_SIZE, FRUIT_NAMES, LEVELS } from './levels.js'
 import { planMatch } from './match-rules.js'
 
 export class GameState {
@@ -8,7 +9,8 @@ export class GameState {
     this.levels = options.levels || LEVELS
     this.prepareLevels = !!options.prepareLevels
     this.seenTutorials = new Set()
-    this.unlockedLevel = 0
+    this.completed = new Set()
+    this.unlockedLevel = this.prepareLevels ? Math.min(CHAPTER_SIZE, this.levels.length) - 1 : 0
     this.bestScores = {}
     this.progressRevision = 0
     this.hintsEnabled = !!options.hintsEnabled
@@ -80,9 +82,22 @@ export class GameState {
 
   recordVictory() {
     if (!this.prepareLevels) return
-    this.unlockedLevel = Math.max(this.unlockedLevel, Math.min(this.levels.length - 1, this.levelIndex + 1))
+    this.completed.add(this.levelIndex)
+    this.unlockedLevel = unlockedThrough(this.completed, this.levels.length, CHAPTER_SIZE)
     this.bestScores[this.levelIndex] = Math.max(this.bestScores[this.levelIndex] ?? 0, this.score)
     this.progressRevision++
+  }
+
+  nextLevelIndex() {
+    const next = Math.min(this.levels.length - 1, this.levelIndex + 1)
+    if (!this.prepareLevels) return next
+    const from = Math.floor(this.levelIndex / CHAPTER_SIZE) * CHAPTER_SIZE
+    const end = Math.min(from + CHAPTER_SIZE, this.levels.length)
+    for (let offset = 1; offset <= end - from; offset++) {
+      const candidate = from + (this.levelIndex - from + offset) % (end - from)
+      if (!this.completed.has(candidate)) return candidate
+    }
+    return Math.min(end, this.unlockedLevel)
   }
 
   randomLemon() {
@@ -142,6 +157,7 @@ export class GameState {
       for (let r = 0; r < this.rows; r++) {
         const row = []
         for (let c = 0; c < this.cols; c++) {
+          if (!this.inBounds(c, r)) { row[c] = null; continue }
           const choices = Array.from({ length: this.lemonTypes }, (_, type) => type)
             .filter(type => !(c >= 2 && row[c - 1] === type && row[c - 2] === type) &&
               !(r >= 2 && this.board[r - 1][c] === type && this.board[r - 2][c] === type))
@@ -150,6 +166,18 @@ export class GameState {
         this.board.push(row)
       }
       if (this.hasValidMove()) return
+    }
+    if (this.level?.mask) {
+      this.board = Array.from({ length: this.rows }, (_, r) =>
+        Array.from({ length: this.cols }, (_, c) => this.inBounds(c, r) ? (r + c + this.lemonTypes - 5) % this.lemonTypes : null))
+      // All current shapes have an open run at row 2, columns 1–3,
+      // except the ring, which has an open run at row 0, columns 2–4.
+      const [r, c, source] = this.inBounds(3, 2) ? [2, 2, 3] : [0, 3, 1]
+      this.board[r][c - 1] = 0
+      this.board[r][c] = 1
+      this.board[r][c + 1] = 0
+      this.board[source][c] = 0
+      return
     }
     // 固定可交换结构，避免极端随机源导致无限递归。
     this.board = Array.from({ length: this.rows }, (_, r) =>
@@ -180,7 +208,7 @@ export class GameState {
       for (let col = 0; col < this.cols; col++) {
         const a = { row, col }
         for (const b of [{ row, col: col + 1 }, { row: row + 1, col }]) {
-          if (!this.inBounds(b.col, b.row)) continue
+          if (!this.inBounds(a.col, a.row) || !this.inBounds(b.col, b.row)) continue
           this.swapCells(a, b)
           const valid = this.findMatches().length > 0
           this.swapCells(a, b)
@@ -219,7 +247,8 @@ export class GameState {
   }
 
   inBounds(col, row) {
-    return col >= 0 && col < this.cols && row >= 0 && row < this.rows
+    return col >= 0 && col < this.cols && row >= 0 && row < this.rows &&
+      (!this.level?.mask || this.level.mask[row][col] === '#')
   }
 
   swapCells(a, b) {
@@ -267,7 +296,7 @@ export class GameState {
     if (this.target.score) goals.push({ label: '得分', current: this.score, target: this.target.score, unit: '分' })
     if (this.target.collect) {
       const goal = this.target.collect
-      goals.push({ label: '柠檬', current: this.collected[goal.type], target: goal.count, unit: '个柠檬' })
+      goals.push({ label: FRUIT_NAMES[goal.type], current: this.collected[goal.type], target: goal.count, unit: '个' })
     }
     if (this.target.ice) goals.push({ label: '冰层', current: this.iceCleared, target: this.initialIce, unit: '层冰' })
     return goals
@@ -319,20 +348,22 @@ export class GameState {
   applyGravity(now = Date.now()) {
     const cells = []
     for (let c = 0; c < this.cols; c++) {
-      let writeRow = this.rows - 1
-      for (let r = this.rows - 1; r >= 0; r--) {
+      const rows = Array.from({ length: this.rows }, (_, row) => row).filter(row => this.inBounds(c, row))
+      let write = rows.length - 1
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const r = rows[i]
         if (this.board[r][c] === null) continue
-        const type = this.board[r][c]
-        this.board[writeRow][c] = type
-        this.specials[writeRow][c] = this.specials[r][c]
-        if (writeRow !== r) cells.push({ col: c, row: writeRow, fromRow: r })
-        writeRow--
+        const destination = rows[write--]
+        this.board[destination][c] = this.board[r][c]
+        this.specials[destination][c] = this.specials[r][c]
+        if (destination !== r) cells.push({ col: c, row: destination, fromRow: r })
       }
-      const missing = writeRow + 1
-      for (let r = writeRow; r >= 0; r--) {
+      const missing = write + 1
+      for (; write >= 0; write--) {
+        const r = rows[write]
         this.board[r][c] = this.randomLemon()
         this.specials[r][c] = null
-        cells.push({ col: c, row: r, fromRow: r - missing })
+        cells.push({ col: c, row: r, fromRow: rows[0] + write - missing })
       }
     }
     if (cells.length) {
@@ -443,7 +474,7 @@ export class GameState {
       this.levelTimeUsed = this.getLevelTimeUsed()
       this.recordVictory()
       audioSystem.victory()
-      this.gamePhase = this.levelIndex >= this.levels.length - 1 ? 'gameComplete' : 'levelClear'
+      this.gamePhase = (this.prepareLevels ? this.completed.size === this.levels.length : this.levelIndex >= this.levels.length - 1) ? 'gameComplete' : 'levelClear'
       return
     }
     if (this.movesLeft <= 0) {
@@ -487,6 +518,7 @@ export class GameState {
     const flat = []
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
+        if (!this.inBounds(c, r)) continue
         flat.push({ type: this.board[r][c], special: this.specials[r][c] })
       }
     }
@@ -501,6 +533,7 @@ export class GameState {
     let idx = 0
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
+        if (!this.inBounds(c, r)) continue
         const piece = flat[idx++]
         this.board[r][c] = piece.type
         this.specials[r][c] = piece.special
@@ -510,9 +543,9 @@ export class GameState {
       const savedSpecials = flat.filter(piece => piece.special).map(piece => piece.special)
       this.specials = Array.from({ length: this.rows }, () => Array(this.cols).fill(null))
       this.initBoard()
-      savedSpecials.forEach((special, index) => {
-        this.specials[Math.floor(index / this.cols)][index % this.cols] = special
-      })
+      for (let row = 0; row < this.rows; row++) for (let col = 0; col < this.cols; col++) {
+        if (this.inBounds(col, row) && savedSpecials.length) this.specials[row][col] = savedSpecials.shift()
+      }
     }
   }
 

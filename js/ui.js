@@ -1,3 +1,4 @@
+import { CHAPTER_SIZE } from './levels.js'
 import { createLayout, card, label } from './presentation.js'
 
 export class UIManager {
@@ -30,17 +31,23 @@ export class UIManager {
     if (s.gamePhase === 'levels') {
       const menu = l.levelMenu
       s.levels.forEach((level, index) => {
+        if (Math.floor(index / CHAPTER_SIZE) !== s.levelPage) return
+        const slot = index % CHAPTER_SIZE
         const unlocked = index <= s.unlockedLevel
         const best = s.bestScores[index]
         this.buttons.push({ id: `chooseLevel_${index}`,
-          x: menu.x + index % menu.columns * menu.stepX,
-          y: menu.y + Math.floor(index / menu.columns) * menu.stepY,
+          x: menu.x + slot % menu.columns * menu.stepX,
+          y: menu.y + Math.floor(slot / menu.columns) * menu.stepY,
           w: menu.stepX - 8, h: menu.stepY - 8,
-          text: unlocked ? String(index + 1) : '未解锁',
-          sub: unlocked ? best === undefined ? '未通关' : `最高 ${best}` : '',
+          text: String(index + 1),
+          sub: unlocked ? best === undefined ? (s.completed.has(index) ? '已通关' : '未通关') : `最高 ${best}` : '未解锁',
           disabled: !unlocked, selected: unlocked && index === s.levelIndex })
       })
-      this.buttons.push({ id: 'closeLevels', x: 24, y: menu.closeY, w: w - 48, h: 40, text: '返回', quiet: true })
+      this.buttons.push(
+        { id: 'previousLevelPage', x: 16, y: menu.closeY, w: 80, h: 40, text: '上一页', quiet: true, disabled: s.levelPage === 0 },
+        { id: 'closeLevels', x: w / 2 - 40, y: menu.closeY, w: 80, h: 40, text: '返回', quiet: true },
+        { id: 'nextLevelPage', x: w - 96, y: menu.closeY, w: 80, h: 40, text: '下一页', quiet: true, disabled: (s.levelPage + 1) * CHAPTER_SIZE >= s.levels.length }
+      )
       return
     }
     const p = l.panel
@@ -57,7 +64,7 @@ export class UIManager {
     this.buttons.push({ id: 'sound', x: p.x + 22, y: p.y + 201, w: secondaryWidth, h: 32,
       text: globalThis.audio?.enabledMusic ? '背景音乐 · 开' : '背景音乐 · 关', quiet: true })
     if (l.native) this.buttons.push({ id: 'openLevels', x: p.x + 22, y: p.y + 244,
-      w: p.w - 44, h: 34, text: '选择关卡 · 最佳成绩', quiet: true })
+      w: p.w - 44, h: 34, text: '章节与玩法', quiet: true })
   }
 
   drawButtons() {
