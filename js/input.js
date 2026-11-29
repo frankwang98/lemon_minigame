@@ -33,6 +33,7 @@ export class InputManager {
     if (!touch) return
     const x = touch.clientX
     const y = touch.clientY
+    if (this.onOverlayTouch?.(x, y)) return
     this.state.resetIdle()
 
     // 按钮点击

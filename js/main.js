@@ -1,3 +1,4 @@
+import { card, label } from './presentation.js'
 // src/main.js
 import { GameState } from './game-state.js'
 import { Renderer } from './renderer.js'
@@ -49,7 +50,7 @@ function renderFrame() {
 
   if (hiddenAt !== null) { requestAnimationFrame(renderFrame); return }
 
-  if (gameState.gamePhase === 'playing') {
+  if (!updateNoticeVisible && gameState.gamePhase === 'playing') {
     gameState.updateAnimations(now)
     gameState.updateHint(now)
   }
@@ -57,6 +58,7 @@ function renderFrame() {
 
   renderer.render(now)
   uiManager.drawButtons()
+  if (updateNoticeVisible) drawUpdateNotice()
 
   requestAnimationFrame(renderFrame)
 }
@@ -188,6 +190,62 @@ wx.onShow(options => {
   if (musicOn) audioSystem.playBGM()
 })
 
+
+// Change the notice ID when publishing a new announcement.
+const UPDATE_NOTICE_ID = 'campaign-100-friend-challenge-wedding'
+const UPDATE_NOTICE_KEY = 'lemon-match-seen-update'
+
+let updateNoticeVisible = true
+let skipUpdateNotice = true
+try {
+  updateNoticeVisible = wx.getStorageSync(UPDATE_NOTICE_KEY) !== UPDATE_NOTICE_ID
+} catch (error) {
+  console.warn('更新公告已读记录读取失败', error)
+}
+
+const noticeWidth = Math.min(logicalWidth - 32, 360)
+const noticeX = (logicalWidth - noticeWidth) / 2
+const noticeHeight = 328
+const noticeY = (logicalHeight - noticeHeight) / 2
+const noticeCheckboxY = noticeY + 233
+const noticeConfirmY = noticeY + 271
+
+function drawUpdateNotice() {
+  ctx.fillStyle = 'rgba(27,48,38,.5)'
+  ctx.fillRect(0, 0, logicalWidth, logicalHeight)
+  card(ctx, noticeX, noticeY, noticeWidth, noticeHeight, 20, '#FCFDF8')
+  label(ctx, '柠檬大消除更新啦 🍋', logicalWidth / 2, noticeY + 34, 20, '#63451C', 'center', '700')
+  label(ctx, '作者动态', noticeX + 20, noticeY + 68, 14, '#A33B36', 'left', '700')
+  label(ctx, '2026 年 11 月 22 日，作者和柠檬喜结良缘！', noticeX + 20, noticeY + 94, 13, '#8F302D', 'left', '700')
+  label(ctx, '本次更新', noticeX + 20, noticeY + 127, 14, '#304D78', 'left', '700')
+  const lines = [
+    '主线扩至 100 关，章末更有挑战。',
+    '好友点开邀请卡片即可挑战本关。',
+    '每局可免费补充一次用完的道具。'
+  ]
+  lines.forEach((line, index) => label(ctx, line, noticeX + 20, noticeY + 153 + index * 24, 14, '#30363D'))
+  card(ctx, noticeX + 20, noticeCheckboxY, 20, 20, 5, skipUpdateNotice ? '#315E48' : '#E5EBE0')
+  if (skipUpdateNotice) label(ctx, '✓', noticeX + 30, noticeCheckboxY + 10, 15, '#FFFFFF', 'center')
+  label(ctx, '不再提醒', noticeX + 49, noticeCheckboxY + 10, 14, '#47515B')
+  card(ctx, noticeX + 20, noticeConfirmY, noticeWidth - 40, 40, 12, '#315E48')
+  label(ctx, '知道了', logicalWidth / 2, noticeConfirmY + 20, 16, '#FFFFFF', 'center', '700')
+}
+
+input.onOverlayTouch = (x, y) => {
+  if (!updateNoticeVisible) return false
+  if (x >= noticeX + 16 && x <= noticeX + noticeWidth - 16) {
+    if (y >= noticeCheckboxY - 9 && y <= noticeCheckboxY + 30) skipUpdateNotice = !skipUpdateNotice
+    if (y >= noticeConfirmY && y <= noticeConfirmY + 40) {
+      updateNoticeVisible = false
+      if (skipUpdateNotice) {
+        try { wx.setStorageSync(UPDATE_NOTICE_KEY, UPDATE_NOTICE_ID) }
+        catch (error) { console.warn('更新公告已读记录保存失败', error) }
+      }
+      gameState.resetIdle()
+    }
+  }
+  return true
+}
 
 openChallenge(wx.getLaunchOptionsSync?.()?.query)
 renderFrame()
