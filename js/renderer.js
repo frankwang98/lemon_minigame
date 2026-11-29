@@ -188,7 +188,7 @@ export class Renderer {
     }
     if (l.native) this.drawBoardEffects(now)
     if (s.hint && s.gamePhase === 'playing' && !s.resolving && !s.activeTool) {
-      ctx.strokeStyle = `rgba(74,132,83,${.5 + Math.sin(now / CHAPTER_SIZE0) * .25})`
+      ctx.strokeStyle = `rgba(74,132,83,${.5 + Math.sin(now / 300) * .25})`
       ctx.lineWidth = 3
       for (const cell of s.hint) ctx.strokeRect(l.gridX + cell.col * size + 3, l.gridY + cell.row * size + 3, size - 6, size - 6)
     }

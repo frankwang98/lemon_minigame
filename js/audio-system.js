@@ -23,7 +23,7 @@ export class AudioSystem {
       }
     }
 
-    // 播放低音量背景旋律
+    // 播放轻快背景旋律
     playBGM() {
       if (!this.enabled || this.bgmPlaying) return
       this.stopBGM()
@@ -35,25 +35,21 @@ export class AudioSystem {
 
       const now = this.ctx.currentTime
       this.bgmGain = this.ctx.createGain()
-      this.bgmGain.gain.value = 0.08
+      this.bgmGain.gain.value = 0.12
       this.bgmGain.connect(this.master)
 
-      // A quieter, longer phrase with breathing space between motifs.
-      const melody = [
-        { note: 261.63, dur: .5 }, { note: 329.63, dur: .5 },
-        { note: 392, dur: .75 }, { note: 0, dur: .5 },
-        { note: 329.63, dur: .5 }, { note: 293.66, dur: .75 },
-        { note: 261.63, dur: 1 }, { note: 0, dur: .75 },
-        { note: 220, dur: .5 }, { note: 261.63, dur: .5 },
-        { note: 329.63, dur: .75 }, { note: 0, dur: .5 },
-        { note: 293.66, dur: .5 }, { note: 261.63, dur: .75 },
-        { note: 196, dur: 1 }, { note: 0, dur: 1 },
-        { note: 261.63, dur: .5 }, { note: 392, dur: .75 },
-        { note: 349.23, dur: .5 }, { note: 329.63, dur: .75 },
-        { note: 0, dur: .5 }, { note: 293.66, dur: .75 },
-        { note: 329.63, dur: .5 }, { note: 261.63, dur: 1 },
-        { note: 0, dur: 1.5 }
+      // C major, 112 BPM. Short notes and rests give each phrase a light bounce.
+      const eighth = 30 / 112
+      const phrase = [
+        [72, 1], [76, 1], [79, 2], [0, 1], [76, 1], [74, 2],
+        [77, 1], [76, 1], [72, 2], [0, 1], [69, 1], [72, 2],
+        [76, 1], [79, 1], [81, 2], [0, 1], [79, 1], [76, 2],
+        [74, 1], [71, 1], [74, 2], [72, 2], [0, 2]
       ]
+      const melody = phrase.map(([midi, length]) => ({
+        note: midi ? 440 * 2 ** ((midi - 69) / 12) : 0,
+        dur: length * eighth
+      }))
 
       // 循环播放
       const loopMelody = () => {
