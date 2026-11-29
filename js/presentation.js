@@ -5,7 +5,7 @@ export function createLayout(width, height, safeTop = 24, safeBottom = 16, optio
   const native = !!options.native
   const contentTop = native ? Math.max(top, options.menuBottom > 0 ? options.menuBottom : top + 40) + 8 : top
   let gridY = contentTop + (native ? 126 : 162)
-  let toolsY = height - bottom - (native ? 58 : 64)
+  let toolsY = height - bottom - (native ? 114 : 64)
   const gridSize = Math.min(width - (native ? 8 : 40), toolsY - gridY - 42, native ? 480 : 430)
   if (native) {
     // Pack the board, feedback and tools together instead of anchoring tools to the bottom.

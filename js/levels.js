@@ -42,6 +42,36 @@ export const WECHAT_CHAPTERS = [
   { title: '果园庆典', tip: '在不同棋盘上综合使用连锁、条纹和道具。' }
 ]
 
+// Targeted adjustments to chapter openings, difficulty dips and chapter finals.
+const pacing = {
+  1: { moves: 23 },
+  10: { title: '果园小考', moves: 21, lemonTypes: 5, ice: iceCells(corners), target: { collect: { type: 0, count: 21 }, ice: true } },
+  11: { moves: 32 },
+  19: { title: '薄冰双线', moves: 27, ice: iceCells(corners, 2), target: { score: 950, ice: true } },
+  20: { moves: 26, ice: iceCells([...corners, ...center], 2) },
+  21: { moves: 35 },
+  24: { title: '果园边线', moves: 30, lemonTypes: 5, ice: iceCells(edges.slice(0, 6)), target: { score: 1050, ice: true } },
+  30: { moves: 30 },
+  31: { moves: 30, target: { score: 650 } },
+  39: { target: { collect: { type: 0, count: 22 }, ice: true }, ice: iceCells([[2,2],[2,4],[4,2],[4,4]]) },
+  40: { title: '双瓣冰关', moves: 25, lemonTypes: 5, ice: iceCells(corners, 2), target: { score: 1200, ice: true } },
+  41: { moves: 34, target: { ice: true }, ice: iceCells([[1,1],[1,5]]) },
+  45: { ice: iceCells(corners), target: { collect: { type: 0, count: 23 }, ice: true } },
+  50: { moves: 29 },
+  51: { moves: 32 },
+  59: { title: '逆风航线', moves: 29, ice: iceCells(corners, 2), target: { score: 1100, ice: true } },
+  60: { moves: 28, ice: iceCells([[3,0],[3,6],[1,3],[5,3],[0,5],[6,1]], 2) },
+  61: { moves: 32, target: { collect: { type: 1, count: 15 } } },
+  69: { title: '葡萄冰篮', moves: 29, ice: iceCells(corners), target: { collect: { type: 4, count: 23 }, ice: true } },
+  70: { moves: 28, ice: iceCells([[2,2],[4,4],[1,3],[5,3]], 2), target: { collect: { type: 4, count: 25 }, ice: true } },
+  71: { moves: 34 },
+  78: { title: '暖阳融霜', moves: 31, ice: iceCells([[0,2],[0,4],[1,1],[1,5],[5,3]], 2), target: { ice: true } },
+  80: { moves: 29 },
+  81: { moves: 34, target: { collect: { type: 0, count: 18 }, ice: true } },
+  88: { title: '双目标果径', moves: 31, ice: iceCells([[2,2],[4,4],[1,3],[5,3]], 2), target: { collect: { type: 0, count: 22 }, ice: true } },
+  90: { moves: 29 },
+}
+
 export const WECHAT_LEVELS = [
   { title: '第一口柠檬', lemonTypes: 4, target: { score: 300 }, moves: 18, tip: '滑动交换相邻水果，三个相同即可消除。' },
   { title: '顺势而下', lemonTypes: 4, target: { score: 800 }, moves: 20, tip: '下落后会自动连锁，只扣最初交换的一步。' },
@@ -144,16 +174,16 @@ export const WECHAT_LEVELS = [
     ['纯果小径','diamond',28,0,null,0,22],
     ['环湖双任务','ring',35,0,[[3,0],[3,6],[5,3]],1,25,2],
     ['双线合流','orchard',36,1500,[[0,2],[0,4],[6,2],[6,4]],0,0,2],
-    ['庆典开场','heart',30,1250],
-    ['飞翼采摘','wings',32,0,null,3,26],
-    ['菱光冰舞','diamond',34,0,[[1,3],[3,1],[3,5],[5,3]],0,0,2],
-    ['环岛灯火','ring',35,1450,[[3,0],[3,6],[5,3]],0,0,2],
-    ['双园果宴','orchard',34,0,[[0,1],[6,5]],4,26,2],
-    ['心愿接力','heart',35,0,[[0,1],[0,5],[5,3]],1,26,2],
-    ['双翼合奏','wings',36,1550,[[2,0],[2,6],[4,0],[4,6]],0,0,2],
-    ['庆典中场','orchard',29,1150],
-    ['最后的冰环','ring',37,0,[[1,3],[3,0],[3,6],[5,3]],2,26,2],
-    ['百关丰收','heart',38,0,[[0,2],[0,4],[3,1],[3,5],[5,3]],0,30,2,[3,3,'row']]
+    ['庆典开场','heart',30,0,[[2,2],[2,4]],0,12],
+    ['心瓣采摘','heart',29,0,[[2,2],[2,4],[4,3]],0,14],
+    ['霜花初绽','heart',28,0,[[2,2],[2,4],[4,3],[1,3]],0,15],
+    ['双翼霜线','heart',27,0,[[2,2],[2,4],[4,3],[1,3],[3,1],[3,5]],0,16],
+    ['层冰回响','heart',26,0,[[2,2],[2,4],[4,3],[1,3],[3,1],[3,5]],0,17,2],
+    ['两瓣封霜','heart',25,0,[[2,2],[2,4],[4,3],[1,3],[3,1],[3,5],[0,2],[0,4]],0,18,2],
+    ['通往心尖','heart',24,0,[[2,2],[2,4],[4,3],[1,3],[3,1],[3,5],[0,2],[0,4],[5,3]],0,19,2],
+    ['尖角试炼','heart',23,0,[[2,2],[2,4],[4,3],[1,3],[3,1],[3,5],[0,2],[0,4],[5,3],[6,3]],0,20,2],
+    ['最后两步棋','heart',22,0,[[2,2],[2,4],[4,3],[1,3],[3,1],[3,5],[0,2],[0,4],[5,3],[6,3],[1,5]],0,22,2],
+    ['百关丰收','heart',21,0,[[2,2],[2,4],[4,3],[1,3],[3,1],[3,5],[0,2],[0,4],[5,3],[6,3],[1,5],[1,1]],0,24,2]
   ].map(([title, shape, moves, score, ice, fruit, count, layers, stripe]) => ({
     title, moves, lemonTypes: 5, specials: true, mask: shapes[shape],
     ice: ice ? iceCells(ice, layers) : [],
@@ -161,7 +191,8 @@ export const WECHAT_LEVELS = [
     target: { ...(score && { score }), ...(ice && { ice: true }),
       ...(count && { collect: { type: fruit, count } }) }
   }))
-].map((level, index) => {
+].map((base, index) => {
+  const level = { ...base, ...pacing[index + 1] }
   const chapter = WECHAT_CHAPTERS[Math.floor(index / CHAPTER_SIZE)]
   if (index % CHAPTER_SIZE !== 0) return { ...level, id: index + 1, chapter: chapter.title }
   return { ...level, id: index + 1, chapter: chapter.title,

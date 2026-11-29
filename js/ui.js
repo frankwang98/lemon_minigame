@@ -23,9 +23,11 @@ export class UIManager {
       Object.keys(names).forEach((key, i) => {
         this.buttons.push({ id: `tool_${key}`, x: 20 + i * (w - 32) / 3,
           y: l.toolsY, w: (w - 56) / 3, h: 56, text: `${icons[key]} ${names[key]}`,
-          sub: `剩余 ${s.tools[key]}`, selected: s.activeTool === key,
-          disabled: s.resolving || s.animations.length > 0 })
+          sub: s.tools[key] ? `剩余 ${s.tools[key]}` : s.toolRefillUsed ? '已用完' : '免费补 1 次', selected: s.activeTool === key,
+          disabled: s.resolving || s.animations.length > 0 || (s.toolRefillUsed && s.tools[key] === 0) })
       })
+      if (l.native) this.buttons.push({ id: 'invite', x: 20, y: l.toolsY + 62,
+        w: w - 40, h: 48, text: '邀请好友挑战本关', sub: '好友点开即可玩这一关', primary: true })
       return
     }
     if (s.gamePhase === 'levels') {
@@ -52,6 +54,15 @@ export class UIManager {
     }
     const p = l.panel
     const phase = s.gamePhase
+    if (s.challenge) {
+      this.buttons.push(
+        { id: phase === 'paused' ? 'resume' : 'retryChallenge', x: p.x + 22, y: p.y + 143, w: p.w - 44, h: 48,
+          text: phase === 'paused' ? '继续挑战' : '再挑战一次', primary: true },
+        { id: 'invite', x: p.x + 22, y: p.y + 201, w: p.w - 44, h: 38, text: '邀请好友挑战本关', sub: '好友点开即可玩这一关', accent: true },
+        { id: 'exitChallenge', x: p.x + 22, y: p.y + 244, w: p.w - 44, h: 34, text: '返回主线', quiet: true }
+      )
+      return
+    }
     const id = phase === 'ready' ? 'startGame' : phase === 'paused' ? 'resume' : phase === 'levelClear' ? 'nextLevel' : 'restart'
     const text = phase === 'ready' ? (s.needsTutorial() ? '知道了，开始' : s.levelIndex > 0 ? `继续第 ${s.levelIndex + 1} 关` : '开始第 1 关') : phase === 'paused' ? '继续消除' : phase === 'levelClear' ? '下一关 →' : phase === 'gameComplete' ? '再玩一轮' : '重新挑战'
     this.buttons.push({ id, x: p.x + 22, y: p.y + 143, w: p.w - 44, h: 48, text, primary: true })
@@ -63,6 +74,10 @@ export class UIManager {
     }
     this.buttons.push({ id: 'sound', x: p.x + 22, y: p.y + 201, w: secondaryWidth, h: 32,
       text: globalThis.audio?.enabledMusic ? '背景音乐 · 开' : '背景音乐 · 关', quiet: true })
+    if (l.native && (phase === 'levelClear' || phase === 'gameComplete')) {
+      this.buttons.push({ id: 'invite', x: p.x + 22, y: p.y + 201, w: p.w - 44, h: 38, text: '邀请好友挑战本关', sub: '好友点开即可玩这一关', accent: true })
+      this.buttons = this.buttons.filter(button => button.id !== 'sound')
+    }
     if (l.native) this.buttons.push({ id: 'openLevels', x: p.x + 22, y: p.y + 244,
       w: p.w - 44, h: 34, text: '章节与玩法', quiet: true })
   }
@@ -70,11 +85,11 @@ export class UIManager {
   drawButtons() {
     this.layoutButtons()
     for (const b of this.buttons) {
-      const fill = b.primary || b.selected ? '#315E48' : b.quiet ? '#EAF0E3' : '#FFFFFF'
+      const fill = b.primary || b.selected ? '#315E48' : b.accent ? '#DDEBCE' : b.quiet ? '#EAF0E3' : '#FFFFFF'
       card(this.ctx, b.x, b.y, b.w, b.h, b.quiet ? 12 : 16, fill)
       const color = b.disabled ? '#A4B09F' : b.primary || b.selected ? '#FFFFFF' : '#31513E'
-      label(this.ctx, b.text, b.x + b.w / 2, b.y + (b.sub ? 19 : b.h / 2), b.quiet ? 12 : 16, color, 'center', '700')
-      if (b.sub) label(this.ctx, b.sub, b.x + b.w / 2, b.y + 40, 10, color, 'center')
+      label(this.ctx, b.text, b.x + b.w / 2, b.y + (b.sub ? b.h * .34 : b.h / 2), b.quiet ? 12 : 16, color, 'center', '700')
+      if (b.sub) label(this.ctx, b.sub, b.x + b.w / 2, b.y + b.h * .73, 10, color, 'center')
     }
   }
 

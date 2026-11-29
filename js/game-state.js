@@ -45,6 +45,7 @@ export class GameState {
     this.gamePhase = 'ready' // ready / playing / paused / levelClear / gameOver / gameComplete
 
     // 道具
+    this.toolRefillUsed = false
     this.tools = {
       shuffle: this.initialTools,
       bomb: this.initialTools,
@@ -137,6 +138,7 @@ export class GameState {
     this.lastGain = 0
     this.turnsCompleted = 0
     this.draggingCell = null
+    this.toolRefillUsed = false
     this.tools = { shuffle: this.initialTools, bomb: this.initialTools, swap: this.initialTools }
     this.initBoard()
     if (level.fourTutorial) {
@@ -549,14 +551,12 @@ export class GameState {
     }
   }
 
-  requestToolByShare(tool) {
-    wx.shareAppMessage({
-      title: '柠檬大消除',
-      imageUrl: 'images/lemon1.png',
-      success: () => {
-        this.tools[tool]++
-      }
-    })
+  refillTool(tool) {
+    if (this.gamePhase !== 'playing' || this.resolving || this.animations.length ||
+        this.toolRefillUsed || this.tools[tool] !== 0) return false
+    this.tools[tool] = 1
+    this.toolRefillUsed = true
+    return true
   }
 
   // 获取本关用时（秒）

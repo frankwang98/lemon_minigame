@@ -37,7 +37,9 @@ canvas.height = logicalHeight * pixelRatio
 // 把坐标系缩放回“逻辑尺寸”
 ctx.scale(pixelRatio, pixelRatio)
 
-const gameState = new GameState({ levels: WECHAT_LEVELS, lemonTypes: 5, initialTools: 1, comboLimit: 2, prepareLevels: true, hintsEnabled: true, visualFeedback: true })
+const gameOptions = { levels: WECHAT_LEVELS, lemonTypes: 5, initialTools: 1, comboLimit: 2, prepareLevels: true, hintsEnabled: true, visualFeedback: true }
+const campaign = new GameState(gameOptions)
+let gameState = campaign
 let savedRevision = gameState.progressRevision
 const renderer = new Renderer(canvas, ctx, gameState, logicalWidth, logicalHeight, viewOptions)
 const uiManager = new UIManager(canvas, ctx, gameState, logicalWidth, logicalHeight, viewOptions)
@@ -60,6 +62,7 @@ function renderFrame() {
 }
 
 function onStateChanged() {
+  if (gameState !== campaign) return
   try {
     const currentLevel = gameState.gamePhase === 'levelClear' ? gameState.nextLevelIndex() : gameState.levelIndex
     wx.setStorageSync('lemon-match-level', currentLevel)
@@ -122,13 +125,54 @@ globalThis.audio = {
 }
 
 const input = new InputManager(canvas, renderer, uiManager, gameState, onStateChanged, onUseTool)
+function showState(state) {
+  input.handleTouchEnd()
+  input.currentTool = state.activeTool
+  input.state = renderer.state = uiManager.state = gameState = state
+}
+
+function openChallenge(query) {
+  const value = String(query?.challengeLevel ?? '')
+  if (!/^[1-9][0-9]{0,2}$/.test(value)) return
+  const index = Number(value) - 1
+  if (index >= WECHAT_LEVELS.length || (gameState.challenge && gameState.levelIndex === index)) return
+  const challenge = new GameState({ ...gameOptions, prepareLevels: false })
+  challenge.challenge = true
+  challenge.loadLevel(index)
+  challenge.startLevel()
+  // Suspend the exact campaign board while the invitation is being played.
+  if (campaign.gamePhase === 'playing') {
+    campaign.gamePhase = 'paused'
+    campaign.pausedAt = Date.now()
+  }
+  showState(challenge)
+}
+
+input.onInvite = () => {
+  const level = gameState.levelIndex + 1
+  const title = gameState.level.title
+  const cleared = gameState.gamePhase === 'levelClear' || gameState.gamePhase === 'gameComplete'
+  try {
+    wx.shareAppMessage({
+      title: cleared ? `我还剩 ${gameState.movesLeft} 步过了第 ${level} 关「${title}」，来挑战！`
+        : `来挑战柠檬大消除第 ${level} 关「${title}」！`,
+      imageUrl: 'images/lemon1.png',
+      query: `challengeLevel=${level}`
+    })
+  } catch (error) {
+    console.warn('无法打开分享面板', error)
+    wx.showToast?.({ title: '暂时无法分享', icon: 'none' })
+  }
+}
+input.onExitChallenge = () => showState(campaign)
+
 let hiddenAt = null
 wx.onHide(() => {
   hiddenAt = Date.now()
   input.handleTouchEnd()
   audioSystem.stopBGM()
 })
-wx.onShow(() => {
+wx.onShow(options => {
   const now = Date.now()
   if (hiddenAt !== null) {
     const elapsed = now - hiddenAt
@@ -139,9 +183,11 @@ wx.onShow(() => {
     gameState.effects.forEach(effect => { effect.startTime += elapsed })
   }
   hiddenAt = null
+  openChallenge(options?.query)
   gameState.resetIdle()
   if (musicOn) audioSystem.playBGM()
 })
 
 
+openChallenge(wx.getLaunchOptionsSync?.()?.query)
 renderFrame()

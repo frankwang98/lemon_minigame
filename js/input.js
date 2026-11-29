@@ -56,8 +56,6 @@ export class InputManager {
       if (this.state.tools.bomb > 0) {
         this.state.tools.bomb--
         this.onUseTool('bomb', cell)
-      } else {
-        this.state.requestToolByShare('bomb')
       }
       this.currentTool = null
       this.state.activeTool = null
@@ -76,8 +74,6 @@ export class InputManager {
         if (this.state.tools.swap > 0) {
           this.state.tools.swap--
           this.onUseTool('swap', { a: this.state.selectedCell, b: cell })
-        } else {
-          this.state.requestToolByShare('swap')
         }
         this.state.selectedCell = null
         this.currentTool = null
@@ -152,6 +148,15 @@ export class InputManager {
   }
 
   handleButton(id) {
+    if (id === 'invite') { this.onInvite?.(); return }
+    if (id === 'exitChallenge') { this.onExitChallenge?.(); return }
+    if (id === 'retryChallenge' && this.state.challenge) {
+      this.handleTouchEnd()
+      this.currentTool = null
+      this.state.loadLevel(this.state.levelIndex)
+      this.state.startLevel()
+      return
+    }
     this.state.resetIdle()
     if (id === 'openLevels') {
       this.handleTouchEnd()
@@ -242,9 +247,8 @@ export class InputManager {
       return
     }
 
-    if (id === 'shareTool') {
-      this.state.requestToolByShare('shuffle')
-      this.onStateChanged()
+    if (id.startsWith('tool_') && this.state.tools[id.slice(5)] === 0) {
+      if (this.state.refillTool(id.slice(5))) audioSystem.tool()
       return
     }
 
@@ -254,8 +258,6 @@ export class InputManager {
       if (this.state.tools.shuffle > 0) {
         this.state.tools.shuffle--
         this.onUseTool('shuffle')
-      } else {
-        this.state.requestToolByShare('shuffle')
       }
       this.onStateChanged()
       return
@@ -267,8 +269,6 @@ export class InputManager {
       if (this.state.tools.bomb > 0) {
         this.currentTool = 'bomb'
         this.state.activeTool = 'bomb'
-      } else {
-        this.state.requestToolByShare('bomb')
       }
       return
     }
@@ -279,8 +279,6 @@ export class InputManager {
       if (this.state.tools.swap > 0) {
         this.currentTool = 'swap'
         this.state.activeTool = 'swap'
-      } else {
-        this.state.requestToolByShare('swap')
       }
       return
     }
