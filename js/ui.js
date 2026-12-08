@@ -21,10 +21,15 @@ export class UIManager {
       const names = { shuffle: '重排', bomb: '爆破', swap: '换位' }
       const icons = { shuffle: '↻', bomb: '✦', swap: '⇄' }
       Object.keys(names).forEach((key, i) => {
+        const exhausted = s.tools[key] === 0
+        const canRefill = this.rewardedAdAvailable && s.toolRefillsLeft > 0
+        const message = this.rewardedAdMessage
+        const refillText = message?.board === s.board && message?.tool === key ? message.text
+          : `看广告补 1（余 ${s.toolRefillsLeft} 次）`
         this.buttons.push({ id: `tool_${key}`, x: 20 + i * (w - 32) / 3,
           y: l.toolsY, w: (w - 56) / 3, h: 56, text: `${icons[key]} ${names[key]}`,
-          sub: s.tools[key] ? `剩余 ${s.tools[key]}` : s.toolRefillUsed ? '已用完' : '免费补 1 次', selected: s.activeTool === key,
-          disabled: s.resolving || s.animations.length > 0 || (s.toolRefillUsed && s.tools[key] === 0) })
+          sub: exhausted ? (canRefill ? refillText : '已用完') : `剩余 ${s.tools[key]}`, selected: s.activeTool === key,
+          disabled: s.resolving || s.animations.length > 0 || (exhausted && (!canRefill || this.rewardedAdPending)) })
       })
       if (l.native) this.buttons.push({ id: 'invite', x: 20, y: l.toolsY + 62,
         w: w - 40, h: 48, text: '邀请好友挑战本关', sub: '好友点开即可玩这一关', primary: true })
@@ -60,6 +65,17 @@ export class UIManager {
           text: phase === 'paused' ? '继续挑战' : '再挑战一次', primary: true },
         { id: 'invite', x: p.x + 22, y: p.y + 201, w: p.w - 44, h: 38, text: '邀请好友挑战本关', sub: '好友点开即可玩这一关', accent: true },
         { id: 'exitChallenge', x: p.x + 22, y: p.y + 244, w: p.w - 44, h: 34, text: '返回主线', quiet: true }
+      )
+      return
+    }
+    if (l.native && phase === 'gameOver' && s.movesLeft === 0 && this.rewardedAdAvailable && !s.adContinueUsed) {
+      this.buttons.push(
+        { id: 'continueWithAd', x: p.x + 22, y: p.y + 143, w: p.w - 44, h: 52,
+          text: this.rewardedAdPending ? '广告加载中…' : '看广告继续 · +5 步',
+          sub: this.rewardedAdMessage?.board === s.board ? this.rewardedAdMessage.text : '完整观看后，继续当前棋盘',
+          primary: true, disabled: this.rewardedAdPending },
+        { id: 'restart', x: p.x + 22, y: p.y + 201, w: p.w - 44, h: 36, text: '重新挑战', quiet: true },
+        { id: 'openLevels', x: p.x + 22, y: p.y + 244, w: p.w - 44, h: 34, text: '章节与玩法', quiet: true }
       )
       return
     }

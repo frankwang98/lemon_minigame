@@ -156,9 +156,10 @@ input.onInvite = () => {
   const cleared = gameState.gamePhase === 'levelClear' || gameState.gamePhase === 'gameComplete'
   try {
     wx.shareAppMessage({
-      title: cleared ? `我还剩 ${gameState.movesLeft} 步过了第 ${level} 关「${title}」，来挑战！`
-        : `来挑战柠檬大消除第 ${level} 关「${title}」！`,
-      imageUrl: 'images/lemon1.png',
+      title: cleared
+        ? `第 ${level} 关「${title}」｜我剩 ${gameState.movesLeft} 步通关，来挑战！`
+        : `第 ${level} 关「${title}」｜好友挑战，点开即玩`,
+      imageUrl: 'images/share-cover.png',
       query: `challengeLevel=${level}`
     })
   } catch (error) {
@@ -167,6 +168,83 @@ input.onInvite = () => {
   }
 }
 input.onExitChallenge = () => showState(campaign)
+
+const REWARDED_AD_UNIT_ID = 'adunit-0c8f7c275ebeca71'
+let rewardedAd
+let pendingAdReward = null
+
+function showAdMessage(text, tool) {
+  uiManager.rewardedAdMessage = { text, tool, board: gameState.board }
+}
+
+uiManager.rewardedAdAvailable = typeof wx.createRewardedVideoAd === 'function'
+
+function getRewardedAd() {
+  if (rewardedAd) return rewardedAd
+  const ad = wx.createRewardedVideoAd({ adUnitId: REWARDED_AD_UNIT_ID })
+  ad.onError(error => console.warn('激励视频广告错误', error))
+  ad.onClose(result => {
+    const attempt = pendingAdReward
+    pendingAdReward = null
+    uiManager.rewardedAdPending = false
+    if (!attempt || gameState !== attempt.state || gameState.board !== attempt.board) return
+    if (attempt.tool) {
+      if (result?.isEnded === true) gameState.refillTool(attempt.tool)
+      else showAdMessage('看完才能补充', attempt.tool)
+      return
+    }
+    if (gameState.gamePhase !== 'gameOver' || gameState.movesLeft !== 0 || gameState.adContinueUsed) return
+    if (result?.isEnded !== true) {
+      showAdMessage('完整观看后可获得 5 步')
+      return
+    }
+    gameState.adContinueUsed = true
+    gameState.movesLeft += 5
+    gameState.gamePhase = 'playing'
+    gameState.resetIdle()
+  })
+  rewardedAd = ad
+  return ad
+}
+
+input.onContinueWithAd = () => requestRewardedAd()
+input.onRefillWithAd = tool => requestRewardedAd(tool)
+
+async function requestRewardedAd(tool) {
+  if (!uiManager.rewardedAdAvailable || pendingAdReward) return
+  if (tool) {
+    if (gameState.gamePhase !== 'playing' || gameState.resolving || gameState.animations.length ||
+        gameState.toolRefillsLeft <= 0 || gameState.tools[tool] !== 0) return
+  } else if (gameState.challenge || gameState.gamePhase !== 'gameOver' ||
+             gameState.movesLeft !== 0 || gameState.adContinueUsed) return
+  const attempt = { state: gameState, board: gameState.board, tool }
+  pendingAdReward = attempt
+  uiManager.rewardedAdMessage = null
+  uiManager.rewardedAdPending = true
+  try {
+    const ad = getRewardedAd()
+    try {
+      await ad.show()
+    } catch {
+      await ad.load()
+      if (pendingAdReward !== attempt) return
+      if (gameState !== attempt.state || gameState.board !== attempt.board) {
+        pendingAdReward = null
+        uiManager.rewardedAdPending = false
+        return
+      }
+      await ad.show()
+    }
+  } catch (error) {
+    if (pendingAdReward !== attempt) return
+    pendingAdReward = null
+    uiManager.rewardedAdPending = false
+    console.warn('激励视频广告显示失败', error)
+    if (gameState === attempt.state && gameState.board === attempt.board) {
+      showAdMessage(tool ? '广告暂不可用' : '广告暂不可用，请稍后再试', tool)
+    }
+  }
+}
 
 let hiddenAt = null
 wx.onHide(() => {
@@ -192,7 +270,7 @@ wx.onShow(options => {
 
 
 // Change the notice ID when publishing a new announcement.
-const UPDATE_NOTICE_ID = 'campaign-100-friend-challenge-wedding'
+const UPDATE_NOTICE_ID = 'campaign-100-friend-challenge-ads'
 const UPDATE_NOTICE_KEY = 'lemon-match-seen-update'
 
 let updateNoticeVisible = true
@@ -221,7 +299,7 @@ function drawUpdateNotice() {
   const lines = [
     '主线扩至 100 关，章末更有挑战。',
     '好友点开邀请卡片即可挑战本关。',
-    '每局可免费补充一次用完的道具。'
+    '道具用完后可看广告补充，每局最多 3 次。'
   ]
   lines.forEach((line, index) => label(ctx, line, noticeX + 20, noticeY + 153 + index * 24, 14, '#30363D'))
   card(ctx, noticeX + 20, noticeCheckboxY, 20, 20, 5, skipUpdateNotice ? '#315E48' : '#E5EBE0')

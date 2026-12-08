@@ -45,7 +45,7 @@ export class GameState {
     this.gamePhase = 'ready' // ready / playing / paused / levelClear / gameOver / gameComplete
 
     // 道具
-    this.toolRefillUsed = false
+    this.toolRefillsLeft = 3
     this.tools = {
       shuffle: this.initialTools,
       bomb: this.initialTools,
@@ -106,6 +106,7 @@ export class GameState {
   }
 
   loadLevel(index) {
+    this.adContinueUsed = false
     index = Math.max(0, Math.min(this.levels.length - 1, Math.floor(Number(index) || 0)))
     this.levelIndex = index
     const level = this.levels[index]
@@ -138,7 +139,7 @@ export class GameState {
     this.lastGain = 0
     this.turnsCompleted = 0
     this.draggingCell = null
-    this.toolRefillUsed = false
+    this.toolRefillsLeft = 3
     this.tools = { shuffle: this.initialTools, bomb: this.initialTools, swap: this.initialTools }
     this.initBoard()
     if (level.fourTutorial) {
@@ -553,9 +554,9 @@ export class GameState {
 
   refillTool(tool) {
     if (this.gamePhase !== 'playing' || this.resolving || this.animations.length ||
-        this.toolRefillUsed || this.tools[tool] !== 0) return false
+        this.toolRefillsLeft <= 0 || this.tools[tool] !== 0) return false
     this.tools[tool] = 1
-    this.toolRefillUsed = true
+    this.toolRefillsLeft--
     return true
   }
 

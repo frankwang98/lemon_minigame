@@ -149,6 +149,7 @@ export class InputManager {
   }
 
   handleButton(id) {
+    if (id === 'continueWithAd') { this.onContinueWithAd?.(); return }
     if (id === 'invite') { this.onInvite?.(); return }
     if (id === 'exitChallenge') { this.onExitChallenge?.(); return }
     if (id === 'retryChallenge' && this.state.challenge) {
@@ -249,7 +250,7 @@ export class InputManager {
     }
 
     if (id.startsWith('tool_') && this.state.tools[id.slice(5)] === 0) {
-      if (this.state.refillTool(id.slice(5))) audioSystem.tool()
+      this.onRefillWithAd?.(id.slice(5))
       return
     }
 
