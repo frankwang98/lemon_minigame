@@ -6,6 +6,7 @@ import { planMatch } from './match-rules.js'
 
 export class GameState {
   constructor(options = {}) {
+    this.random = options.random || (() => Math.random())
     this.levels = options.levels || LEVELS
     this.prepareLevels = !!options.prepareLevels
     this.seenTutorials = new Set()
@@ -102,7 +103,7 @@ export class GameState {
   }
 
   randomLemon() {
-    return Math.floor(Math.random() * this.lemonTypes)
+    return Math.floor(this.random() * this.lemonTypes)
   }
 
   loadLevel(index) {
@@ -164,7 +165,7 @@ export class GameState {
           const choices = Array.from({ length: this.lemonTypes }, (_, type) => type)
             .filter(type => !(c >= 2 && row[c - 1] === type && row[c - 2] === type) &&
               !(r >= 2 && this.board[r - 1][c] === type && this.board[r - 2][c] === type))
-          row[c] = choices[Math.floor(Math.random() * choices.length)]
+          row[c] = choices[Math.floor(this.random() * choices.length)]
         }
         this.board.push(row)
       }
@@ -527,7 +528,7 @@ export class GameState {
     }
 
     for (let i = flat.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1))
+      const j = Math.floor(this.random() * (i + 1))
       const t = flat[i]
       flat[i] = flat[j]
       flat[j] = t

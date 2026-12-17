@@ -31,8 +31,8 @@ export class Renderer {
     ctx.fillRect(0, 0, this.width, this.height)
     if (s.gamePhase === 'levels') { this.drawLevelMenu(); return }
     if (l.native) {
-      label(ctx, s.challenge ? '好友邀请 · 独立挑战' : '柠檬大消除', this.width / 2, l.top + 16, 15, '#71816F', 'center', '500')
-      label(ctx, `第 ${s.levelIndex + 1} 关`, this.width / 2, l.top + 49, 29, '#233F35', 'center', '700')
+      label(ctx, s.daily ? '每日挑战 · ' + s.daily.date : s.challenge ? '好友邀请 · 独立挑战' : '柠檬大消除', this.width / 2, l.top + 16, 15, '#71816F', 'center', '500')
+      label(ctx, s.daily ? s.level.title : `第 ${s.levelIndex + 1} 关`, this.width / 2, l.top + 49, 29, '#233F35', 'center', '700')
     } else {
       label(ctx, '柠檬大消除', 20, l.top + 24, 20, '#233F35', 'left', '700')
       label(ctx, `第 ${s.levelIndex + 1} 关`, this.width / 2, l.top + 55, 25, '#233F35', 'center', '700')
@@ -260,12 +260,13 @@ export class Renderer {
     const p = l.panel
     card(ctx, p.x, p.y, p.w, p.h, 24, '#FCFDF8')
     const titles = { ready: '留一点时间，给消除', paused: '休息一下', levelClear: '这一关，完成了', gameComplete: s.challenge ? '挑战完成' : '果园，全数点亮', gameOver: '再试一种走法' }
-    label(ctx, s.gamePhase === 'ready' ? `第 ${s.levelIndex + 1} / ${s.levels.length} 关${s.level.chapter ? ' · ' + s.level.chapter : ''}` : 'LEMON MOMENT', this.width / 2, p.y + 30, 11, '#81917F', 'center', '700')
-    label(ctx, s.gamePhase === 'ready' && s.level.title ? s.level.title : titles[s.gamePhase], this.width / 2, p.y + 67, Math.min(23, p.w / 11), '#233F35', 'center', '700')
+    label(ctx, s.daily ? `${s.daily.date} · ${s.level.difficulty}` : s.gamePhase === 'ready' ? `第 ${s.levelIndex + 1} / ${s.levels.length} 关${s.level.chapter ? ' · ' + s.level.chapter : ''}` : 'LEMON MOMENT', this.width / 2, p.y + 30, 11, '#81917F', 'center', '700')
+    label(ctx, s.daily && s.gamePhase === 'gameComplete' ? '每日挑战完成' : s.gamePhase === 'ready' && s.level.title ? s.level.title : titles[s.gamePhase], this.width / 2, p.y + 67, Math.min(23, p.w / 11), '#233F35', 'center', '700')
     const goals = s.getGoals()
     const summary = goals.map(goal => `${goal.label} ${Math.min(goal.current, goal.target)}/${goal.target}`).join(' · ')
     label(ctx, summary, this.width / 2, p.y + 94, 13, '#45664C', 'center')
-    const detail = s.gamePhase === 'ready' ? s.level.tip || '交换 · 消除 · 自动连锁，不限时间'
+    const detail = s.daily ? `${['gameComplete', 'gameOver'].includes(s.gamePhase) ? '本次 ' + s.score + ' 分 · ' : ''}最高 ${s.dailyBest} 分 · 连续通关 ${s.dailyStreak} 天${s.dailyCleared ? ' · 已通关' : ''}`
+      : s.gamePhase === 'ready' ? s.level.tip || '交换 · 消除 · 自动连锁，不限时间'
       : s.gamePhase === 'paused' ? '准备好后，继续刚才的棋盘'
       : s.gamePhase === 'gameOver' ? '尝试优先处理难点，再补齐剩余目标。'
       : s.gamePhase === 'levelClear' && !s.challenge ? this.nextLevelPreview()

@@ -7,6 +7,8 @@ import { InputManager } from './input.js'
 import { normalizeCampaign } from './campaign-progress.js'
 import { CHAPTER_SIZE, WECHAT_LEVELS } from './levels.js'
 import { AudioSystem } from './audio-system.js'
+import { beijingDate, dailyForDate, parseDailyShare, DailyGameState, DAILY_VERSION } from './daily-challenge.js'
+import { DAILY_STORAGE_KEY, normalizeDailyProgress, recordDailyResult, dailyStreak } from './daily-progress.js'
 
 const { windowWidth, windowHeight, pixelRatio, safeArea } = wx.getSystemInfoSync()
 let menuBottom = 0
@@ -42,6 +44,9 @@ const gameOptions = { levels: WECHAT_LEVELS, lemonTypes: 5, initialTools: 1, com
 const campaign = new GameState(gameOptions)
 let gameState = campaign
 let savedRevision = gameState.progressRevision
+let dailyRecords = {}
+try { dailyRecords = normalizeDailyProgress(wx.getStorageSync(DAILY_STORAGE_KEY)) }
+catch (error) { console.warn('每日挑战记录读取失败', error) }
 const renderer = new Renderer(canvas, ctx, gameState, logicalWidth, logicalHeight, viewOptions)
 const uiManager = new UIManager(canvas, ctx, gameState, logicalWidth, logicalHeight, viewOptions)
 
@@ -54,7 +59,13 @@ function renderFrame() {
     gameState.updateAnimations(now)
     gameState.updateHint(now)
   }
-  if (gameState.progressRevision !== savedRevision) onStateChanged()
+  if (gameState.progressRevision !== savedRevision || (gameState.daily && !gameState.attemptRecorded &&
+      ['gameComplete', 'gameOver'].includes(gameState.gamePhase))) onStateChanged()
+  // A running challenge keeps its original date even if midnight passes.
+  if (gameState === campaign) {
+    const today = beijingDate(now)
+    campaign.dailyEntryLabel = dailyRecords[today]?.cleared ? '每日挑战 ✓' : '每日挑战'
+  }
 
   renderer.render(now)
   uiManager.drawButtons()
@@ -64,6 +75,15 @@ function renderFrame() {
 }
 
 function onStateChanged() {
+  if (gameState.daily) {
+    if (gameState.attemptRecorded || !['gameComplete', 'gameOver'].includes(gameState.gamePhase)) return
+    dailyRecords = recordDailyResult(dailyRecords, gameState.daily.date, gameState.score, gameState.gamePhase === 'gameComplete')
+    gameState.attemptRecorded = true
+    refreshDailySummary(gameState)
+    try { wx.setStorageSync(DAILY_STORAGE_KEY, { version: DAILY_VERSION, records: dailyRecords }) }
+    catch (error) { console.warn('每日挑战记录保存失败', error) }
+    return
+  }
   if (gameState !== campaign) return
   try {
     const currentLevel = gameState.gamePhase === 'levelClear' ? gameState.nextLevelIndex() : gameState.levelIndex
@@ -131,9 +151,34 @@ function showState(state) {
   input.handleTouchEnd()
   input.currentTool = state.activeTool
   input.state = renderer.state = uiManager.state = gameState = state
+  savedRevision = state.progressRevision
+  uiManager.rewardedAdMessage = null
 }
 
+function refreshDailySummary(state) {
+  const record = dailyRecords[state.daily.date]
+  state.dailyBest = record?.bestScore ?? 0
+  state.dailyCleared = record?.cleared ?? false
+  state.dailyStreak = dailyStreak(dailyRecords, beijingDate())
+}
+
+function openDaily(date = beijingDate()) {
+  if (gameState.daily?.date === date) return
+  if (campaign.gamePhase === 'playing') {
+    campaign.gamePhase = 'paused'
+    campaign.pausedAt = Date.now()
+  }
+  const state = new DailyGameState(dailyForDate(date), gameOptions)
+  refreshDailySummary(state)
+  showState(state)
+}
+
+input.onOpenDaily = () => openDaily()
+
 function openChallenge(query) {
+  const dailyDate = parseDailyShare(query)
+  if (dailyDate) { openDaily(dailyDate); return }
+  if (query?.dailyDate || query?.dailyVersion) return
   const value = String(query?.challengeLevel ?? '')
   if (!/^[1-9][0-9]{0,2}$/.test(value)) return
   const index = Number(value) - 1
@@ -155,6 +200,14 @@ input.onInvite = () => {
   const title = gameState.level.title
   const cleared = gameState.gamePhase === 'levelClear' || gameState.gamePhase === 'gameComplete'
   try {
+    if (gameState.daily) {
+      wx.shareAppMessage({
+        title: `🍋 ${gameState.daily.date} 每日挑战${cleared ? '｜我已通关，来试试！' : '｜同一棋盘，一起挑战'}`,
+        imageUrl: 'images/share-cover.png',
+        query: `dailyDate=${gameState.daily.date}&dailyVersion=${gameState.daily.version}`
+      })
+      return
+    }
     wx.shareAppMessage({
       title: cleared
         ? `第 ${level} 关「${title}」｜我剩 ${gameState.movesLeft} 步通关，来挑战！`
@@ -211,7 +264,7 @@ input.onContinueWithAd = () => requestRewardedAd()
 input.onRefillWithAd = tool => requestRewardedAd(tool)
 
 async function requestRewardedAd(tool) {
-  if (!uiManager.rewardedAdAvailable || pendingAdReward) return
+  if (gameState.daily || !uiManager.rewardedAdAvailable || pendingAdReward) return
   if (tool) {
     if (gameState.gamePhase !== 'playing' || gameState.resolving || gameState.animations.length ||
         gameState.toolRefillsLeft <= 0 || gameState.tools[tool] !== 0) return
