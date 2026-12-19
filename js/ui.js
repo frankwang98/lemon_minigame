@@ -32,7 +32,7 @@ export class UIManager {
           disabled: s.resolving || s.animations.length > 0 || (exhausted && (!canRefill || this.rewardedAdPending)) })
       })
       if (l.native) this.buttons.push({ id: 'invite', x: 20, y: l.toolsY + 62,
-        w: w - 40, h: 48, text: '邀请好友挑战本关', sub: '好友点开即可玩这一关', primary: true })
+        w: w - 40, h: 48, text: s.daily ? '邀请好友每日挑战' : '邀请好友挑战本关', sub: s.daily ? '同一日期 · 同一棋盘' : '好友点开即可玩这一关', primary: true })
       return
     }
     if (s.gamePhase === 'levels') {
@@ -59,6 +59,16 @@ export class UIManager {
     }
     const p = l.panel
     const phase = s.gamePhase
+    if (l.native && s.daily) {
+      const id = phase === 'ready' ? 'startGame' : phase === 'paused' ? 'resume' : 'retryChallenge'
+      const text = phase === 'ready' ? '开始挑战' : phase === 'paused' ? '继续挑战' : '再挑战一次'
+      this.buttons.push(
+        { id, x: p.x + 22, y: p.y + 143, w: p.w - 44, h: 48, text, primary: true },
+        { id: 'invite', x: p.x + 22, y: p.y + 201, w: p.w - 44, h: 38, text: '邀请好友每日挑战', sub: '同一日期 · 同一棋盘', accent: true },
+        { id: 'exitChallenge', x: p.x + 22, y: p.y + 244, w: p.w - 44, h: 34, text: '返回主线', quiet: true }
+      )
+      return
+    }
     if (s.challenge) {
       this.buttons.push(
         { id: phase === 'paused' ? 'resume' : 'retryChallenge', x: p.x + 22, y: p.y + 143, w: p.w - 44, h: 48,
@@ -75,7 +85,8 @@ export class UIManager {
           sub: this.rewardedAdMessage?.board === s.board ? this.rewardedAdMessage.text : '完整观看后，继续当前棋盘',
           primary: true, disabled: this.rewardedAdPending },
         { id: 'restart', x: p.x + 22, y: p.y + 201, w: p.w - 44, h: 36, text: '重新挑战', quiet: true },
-        { id: 'openLevels', x: p.x + 22, y: p.y + 244, w: p.w - 44, h: 34, text: '章节与玩法', quiet: true }
+        { id: 'openLevels', x: p.x + 22, y: p.y + 244, w: (p.w - 52) / 2, h: 34, text: '章节与玩法', quiet: true },
+        { id: 'openDaily', x: p.x + 30 + (p.w - 52) / 2, y: p.y + 244, w: (p.w - 52) / 2, h: 34, text: s.dailyEntryLabel || '每日挑战', accent: true }
       )
       return
     }
@@ -94,8 +105,10 @@ export class UIManager {
       this.buttons.push({ id: 'invite', x: p.x + 22, y: p.y + 201, w: p.w - 44, h: 38, text: '邀请好友挑战本关', sub: '好友点开即可玩这一关', accent: true })
       this.buttons = this.buttons.filter(button => button.id !== 'sound')
     }
-    if (l.native) this.buttons.push({ id: 'openLevels', x: p.x + 22, y: p.y + 244,
-      w: p.w - 44, h: 34, text: '章节与玩法', quiet: true })
+    if (l.native) this.buttons.push(
+      { id: 'openLevels', x: p.x + 22, y: p.y + 244, w: (p.w - 52) / 2, h: 34, text: '章节与玩法', quiet: true },
+      { id: 'openDaily', x: p.x + 30 + (p.w - 52) / 2, y: p.y + 244, w: (p.w - 52) / 2, h: 34, text: s.dailyEntryLabel || '每日挑战', accent: true }
+    )
   }
 
   drawButtons() {

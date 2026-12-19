@@ -150,6 +150,7 @@ export class InputManager {
 
   handleButton(id) {
     if (id === 'continueWithAd') { this.onContinueWithAd?.(); return }
+    if (id === 'openDaily') { this.onOpenDaily?.(); return }
     if (id === 'invite') { this.onInvite?.(); return }
     if (id === 'exitChallenge') { this.onExitChallenge?.(); return }
     if (id === 'retryChallenge' && this.state.challenge) {

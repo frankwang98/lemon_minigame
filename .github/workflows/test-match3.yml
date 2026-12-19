@@ -1,0 +1,19 @@
+name: Match-3 regression
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  match3:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node tests/match3.test.mjs
+      - run: node tests/daily-challenge.test.mjs
+      - run: node scripts/validate-daily.mjs
+      - run: sh scripts/build-h5.sh
