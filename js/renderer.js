@@ -1,3 +1,5 @@
+import { drawHome } from './home-art.js'
+import { drawHellHeader } from './hell-view.js'
 import { CHAPTER_SIZE, FRUIT_NAMES, WECHAT_CHAPTERS } from './levels.js'
 import { drawFruit } from './fruit-art.js'
 import { GAME_CONFIG } from './config.js'
@@ -27,9 +29,9 @@ export class Renderer {
   render(now) {
     const { ctx, state: s, layout: l } = this
     ctx.clearRect(0, 0, this.width, this.height)
-    ctx.fillStyle = '#F2F5ED'
+    ctx.fillStyle = l.native ? '#FAF6E9' : '#F2F5ED'
     ctx.fillRect(0, 0, this.width, this.height)
-    if (s.gamePhase === 'levels') { this.drawLevelMenu(); return }
+    if (s.gamePhase === 'levels') { this.drawLevelMenu(now); return }
     if (l.native) {
       label(ctx, s.daily ? '每日挑战 · ' + s.daily.date : s.challenge ? '好友邀请 · 独立挑战' : '柠檬大消除', this.width / 2, l.top + 16, 15, '#71816F', 'center', '500')
       label(ctx, s.daily ? s.level.title : `第 ${s.levelIndex + 1} 关`, this.width / 2, l.top + 49, 29, '#233F35', 'center', '700')
@@ -47,7 +49,7 @@ export class Renderer {
     label(ctx, values, 30, statusY + (l.native ? 30 : 43), goals.length > 1 ? 17 : 20, '#233F35', 'left', '700')
     label(ctx, '剩余步数', this.width - 30, statusY + (l.native ? 11 : 14), 11, '#758579', 'right')
     label(ctx, s.movesLeft, this.width - 30, statusY + (l.native ? 30 : 43), 25, s.movesLeft <= 5 ? '#BC603D' : '#233F35', 'right', '700')
-    if (!s.level.mask) card(ctx, l.gridX - 8, l.gridY - 8, l.gridSize + 16, l.gridSize + 16, 22, '#DCE6D7')
+    if (!s.level.mask) card(ctx, l.gridX - 8, l.gridY - 8, l.gridSize + 16, l.gridSize + 16, 18, l.native ? '#DCD8C6' : '#DCE6D7')
     this.drawBoard(now)
     if (l.native) this.drawFeedback(goals)
     else {
@@ -97,7 +99,7 @@ export class Renderer {
     for (let r = 0; r < s.rows; r++) for (let c = 0; c < s.cols; c++) {
       if (!s.inBounds(c, r)) continue
       card(ctx, l.gridX + c * size + inset, l.gridY + r * size + inset, size - inset * 2, size - inset * 2, 10,
-        s.ice[r][c] ? '#D7EAF0' : (r + c) % 2 ? '#EEF3E7' : '#F8FAF3')
+        s.ice[r][c] ? '#D7EAF0' : this.layout.native ? ((r + c) % 2 ? '#F5F0E1' : '#FFFCF3') : (r + c) % 2 ? '#EEF3E7' : '#F8FAF3')
       if (s.ice[r][c]) {
         ctx.strokeStyle = '#7CB8CD'
         ctx.lineWidth = 2
@@ -239,8 +241,17 @@ export class Renderer {
     }
   }
 
-  drawLevelMenu() {
+  drawLevelMenu(now = Date.now()) {
     const { ctx, state: s, layout: l } = this
+    if (l.native) {
+      if (s.hell?.confirmExit) { this.drawOverlay(); return }
+      if (s.hell) { drawHellHeader(ctx, s.hell, l); return }
+      if (!s.selecting) { drawHome(ctx, l, now); return }
+      label(ctx, '闯关模式', this.width / 2, l.top + 19, 25, '#233F35', 'center', '700')
+      label(ctx, '选择关卡', 20, l.home.levelY - 17, 15, '#233F35', 'left', '700')
+      label(ctx, `${s.completed.size}/${s.levels.length}`, this.width - 20, l.home.levelY - 17, 13, '#71816F', 'right')
+      return
+    }
     label(ctx, WECHAT_CHAPTERS[s.levelPage]?.title || '关卡选择', this.width / 2, l.top + 22, 26, '#233F35', 'center', '700')
     const start = s.levelPage * CHAPTER_SIZE
     const cleared = s.levels.slice(start, start + CHAPTER_SIZE)
@@ -257,6 +268,11 @@ export class Renderer {
     const { ctx, state: s, layout: l } = this
     ctx.fillStyle = 'rgba(27,48,38,.38)'
     ctx.fillRect(0, 0, this.width, this.height)
+    if (l.native && (s.gamePhase === 'paused' || s.hell?.confirmExit)) {
+      const panel = l.exitPanel
+      card(ctx, panel.x, panel.y, panel.w, panel.h, 24, '#FCFDF8')
+      return
+    }
     const p = l.panel
     card(ctx, p.x, p.y, p.w, p.h, 24, '#FCFDF8')
     const titles = { ready: '留一点时间，给消除', paused: '休息一下', levelClear: '这一关，完成了', gameComplete: s.challenge ? '挑战完成' : '果园，全数点亮', gameOver: '再试一种走法' }

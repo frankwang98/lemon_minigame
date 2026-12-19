@@ -16,11 +16,20 @@ export function createLayout(width, height, safeTop = 24, safeBottom = 16, optio
   const feedbackY = gridY + gridSize + 12
   const feedbackHeight = Math.min(52, toolsY - feedbackY - 12)
   const gridX = (width - gridSize) / 2
-  const levelMenu = { x: 16, y: contentTop + 128, columns: 5,
+  const levelMenu = { x: 16, y: contentTop + (native ? 178 : 128), columns: 5,
     stepX: (width - 24) / 5,
-    stepY: Math.min(74, (height - bottom - contentTop - 142) / 6),
+    stepY: native ? Math.min(76, (height - bottom - contentTop - 245) / 2) : Math.min(74, (height - bottom - contentTop - 142) / 6),
     closeY: height - bottom - 44 }
-  return { width, height, top: contentTop, bottom, native, gridSize, gridX, gridY,
+  const modeHeight = Math.min(76, (height - bottom - contentTop) * .112)
+  const levelTop = contentTop + 116
+  const closeY = height - bottom - 44
+  const home = { modeY: closeY - modeHeight * 3 - 16, modeHeight, levelY: levelTop,
+    levelStepX: (width - 28) / 10,
+    levelStepY: Math.min(48, (closeY - levelTop - 12) / 10),
+    closeY }
+  const exitWidth = Math.min(300, width - 48)
+  const exitPanel = { x: (width - exitWidth) / 2, y: (height + contentTop - bottom - 156) / 2, w: exitWidth, h: 156 }
+  return { exitPanel, home, width, height, top: contentTop, bottom, native, gridSize, gridX, gridY,
     cellSize: gridSize / 7, toolsY, feedbackY, feedbackHeight, levelMenu,
     panel: { x: 24, y: Math.max(contentTop + 64, height / 2 - (native ? 150 : 125)), w: width - 48, h: native ? 300 : 250 } }
 

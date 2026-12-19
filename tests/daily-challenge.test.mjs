@@ -69,10 +69,23 @@ legacy.loadLevel(0)
 for (const [w,h] of [[320,568],[375,667],[390,844],[430,932],[768,1024]]) {
   for (const native of [true,false]) {
     const ui = new UIManager({}, {}, legacy, w, h, { native, safeTop: 24, safeBottom: 16, menuBottom: 64 })
+    if (native) {
+      legacy.gamePhase = 'levels'
+      for (const selecting of [false, true]) {
+        legacy.selecting = selecting
+        ui.layoutButtons()
+        assert.equal(ui.buttons.filter(b => b.id.startsWith('chooseLevel_')).length, selecting ? 100 : 0)
+        for (const b of ui.buttons) {
+          assert.ok(b.y >= ui.layout.top && b.y + b.h <= h - 16)
+          if (!b.disabled) assert.equal(ui.hitTestButton(b.x + b.w/2, b.y + b.h/2)?.id, b.id)
+        }
+      }
+    }
     for (const phase of ['ready','paused','levelClear','gameOver','gameComplete']) {
       legacy.gamePhase = phase
       ui.layoutButtons()
-      assert.equal(ui.buttons.some(button => button.id === 'openDaily'), native)
+      assert.equal(ui.buttons.some(button => button.id === 'openDaily'), native && phase !== 'paused')
+      if (native && phase === 'paused') assert.deepEqual(ui.buttons.map(b => b.text), ['继续游戏', '返回首页'])
       const buttons = ui.buttons
       for (const button of buttons) {
         assert.ok(button.x >= 0 && button.y >= 0 && button.x + button.w <= w && button.y + button.h <= h)
@@ -87,9 +100,11 @@ for (const [w,h] of [[320,568],[375,667],[390,844],[430,932],[768,1024]]) {
 const originalNow = Date.now
 let now = Date.UTC(2026, 11, 17, 15, 30)
 Date.now = () => now
+let closeAd, adShows = 0
 let frame, touch, show, hide, shared, currentUI
 const initialCampaign = { version: 2, currentLevel: 3, completed: [0,1,2], bestScores: { 0: 500 } }
 const storage = new Map([
+  ['lemon-hell-stage2-best', 75],
   ['lemon-match-progress', structuredClone(initialCampaign)],
   ['lemon-match-seen-update', 'campaign-100-friend-challenge-ads']
 ])
@@ -97,7 +112,7 @@ const ctx = new Proxy({ measureText: t => ({ width: String(t).length * 8 }) }, {
 const drawButtons = UIManager.prototype.drawButtons
 UIManager.prototype.drawButtons = function () { currentUI = this; return drawButtons.call(this) }
 for (const method of Object.getOwnPropertyNames(AudioSystem.prototype)) {
-  if (method !== 'constructor') AudioSystem.prototype[method] = noop
+  if (!['constructor', 'playBGM', 'stopBGM', 'failBGM'].includes(method)) AudioSystem.prototype[method] = noop
 }
 globalThis.requestAnimationFrame = fn => { frame = fn }
 globalThis.wx = {
@@ -105,6 +120,7 @@ globalThis.wx = {
   getMenuButtonBoundingClientRect: () => ({ bottom: 84 }),
   createCanvas: () => ({ getContext: () => ctx }),
   createImage: () => ({}),
+  createInnerAudioContext: () => ({ onPlay: noop, onError: noop, play: noop, stop: noop }),
   createWebAudioContext: () => ({ createGain: () => ({ gain: {}, connect: noop }) }),
   getStorageSync: key => storage.get(key),
   setStorageSync: (key, val) => storage.set(key, structuredClone(val)),
@@ -112,7 +128,9 @@ globalThis.wx = {
   onShow: fn => { show = fn }, onHide: fn => { hide = fn },
   getLaunchOptionsSync: () => ({ query: {} }),
   shareAppMessage: value => { shared = value },
-  createRewardedVideoAd: () => { throw new Error('daily must not request an ad') }
+  createRewardedVideoAd: () => ({
+    onClose: fn => { closeAd = fn }, onError: noop, show: async () => { adShows++ }
+  })
 }
 await import('../js/main.js')
 const runFrame = () => { now += 250; frame() }
@@ -125,9 +143,80 @@ const tap = id => {
 }
 const campaign = currentUI.state
 const campaignBoard = snapshot(campaign)
+assert.equal(campaign.gamePhase, 'levels')
+currentUI.layoutButtons()
+assert.equal(currentUI.buttons.find(b => b.id === 'openHell').sub, '个人最佳 75 个')
+assert.deepEqual(currentUI.buttons.map(b => b.id), ['selectCampaign','openDaily','openHell','sound'])
+tap('selectCampaign')
+assert.ok(currentUI.buttons.some(button => button.id === 'continueCampaign'))
+assert.equal(currentUI.buttons.filter(button => button.id.startsWith('chooseLevel_')).length, 100)
+assert.ok(currentUI.buttons.find(button => button.id === 'chooseLevel_99').disabled)
+tap('backHome')
+tap('openHell')
+assert.equal(currentUI.buttons.find(b => b.id === 'hellExit').text, '返回首页')
+const music = globalThis.audio.enabledMusic
+tap('sound')
+assert.equal(globalThis.audio.enabledMusic, !music)
+const player = globalThis.audioSystem.bgm
+assert.ok(player.volume > 0)
+hide()
+assert.equal(player.volume, 0)
+show({ query: {} })
+assert.equal(globalThis.audioSystem.bgm, player)
+assert.ok(player.volume > 0)
+tap('sound')
+assert.equal(globalThis.audio.enabledMusic, music)
+function finishTutorial() {
+  const tutorial = campaign.hell
+  assert.equal(tutorial.stage, 1)
+  assert.equal(tutorial.tiles.length, 9)
+  for (const id of tutorial.path) {
+    currentUI.layoutButtons()
+    const b = currentUI.buttons.find(b => b.id === 'fruit_' + id)
+    touch({ touches: [{ clientX: b.x + b.w/2, clientY: b.y + b.h/2 }] })
+    now += 10
+    frame()
+  }
+  assert.equal(tutorial.cleared, 9)
+  assert.equal(tutorial.motions.length, 9)
+  runFrame()
+  runFrame()
+  tap('openHell')
+  assert.equal(campaign.hell.stage, 2)
+}
+finishTutorial()
+const hell = campaign.hell
+for (const [i, id] of hell.path.entries()) {
+  if (i === 112) {
+    assert.equal(hell.cleared, 108)
+    tap('hellExpand')
+    assert.equal(adShows, 0)
+    runFrame()
+  }
+  tap('fruit_' + id)
+  runFrame()
+}
+assert.equal(hell.cleared, 120)
+assert.equal(storage.get('lemon-hell-stage2-best'), 120)
+tap('openHell')
+assert.equal(campaign.hell.cleared, 0)
+tap('fruit_' + campaign.hell.path[0])
+tap('hellUndo')
+assert.equal(campaign.hell.tray.length, 0)
+tap('fruit_' + campaign.hell.path[0])
+tap('hellUndo')
+closeAd({ isEnded: true })
+runFrame()
+assert.equal(campaign.hell.tray.length, 0)
+assert.equal(campaign.hell.undos, 2)
+tap('hellExit')
+tap('abandon')
+assert.equal(snapshot(campaign), campaignBoard)
+assert.deepEqual(storage.get('lemon-match-progress'), initialCampaign)
 tap('openDaily')
 assert.equal(currentUI.state.daily.date, '2026-12-17')
 assert.equal(currentUI.state.gamePhase, 'ready')
+assert.ok(!currentUI.buttons.some(button => button.id === 'invite'))
 const daily = currentUI.state
 const firstBoard = snapshot(daily)
 tap('startGame')
@@ -180,5 +269,68 @@ tap('exitChallenge')
 assert.equal(currentUI.state, campaign)
 assert.equal(snapshot(campaign), campaignBoard)
 assert.deepEqual(storage.get('lemon-match-progress'), initialCampaign)
+assert.equal(adShows, 1)
+tap('openDaily')
+tap('startGame')
+tap('pause')
+tap('exitChallenge')
+assert.equal(currentUI.state, campaign)
+assert.deepEqual(storage.get(DAILY_STORAGE_KEY), save)
+tap('selectCampaign')
+tap('continueCampaign')
+if (campaign.gamePhase === 'ready') tap('startGame')
+campaign.score = 50
+tap('pause')
+tap('resume')
+assert.equal(campaign.score, 50)
+campaign.resolving = true
+tap('pause')
+tap('abandon')
+assert.equal(campaign.gamePhase, 'levels')
+assert.equal(campaign.score, 0)
+assert.equal(campaign.resolving, false)
+assert.equal(campaign.levelIndex, 3)
+tap('openHell')
+const first = currentUI.buttons.find(b => b.tile && !b.disabled)
+const press = () => touch({ touches: [{ clientX: first.x + first.w/2, clientY: first.y + first.h/2 }] })
+press()
+now += 60
+frame()
+press()
+assert.equal(campaign.hell.tray.length, 1)
+assert.equal(campaign.hell.motions.length, 1)
+tap('hellExit')
+assert.deepEqual(currentUI.buttons.map(b => b.text), ['继续游戏', '返回首页'])
+tap('resume')
+assert.equal(campaign.hell.tray.length, 1)
+tap('hellExit')
+tap('abandon')
+tap('openHell')
+finishTutorial()
+tap('hellExpand')
+assert.equal(campaign.hell.capacity, 5)
+tap('hellExpand')
+closeAd({ isEnded: false })
+runFrame()
+assert.equal(campaign.hell.capacity, 5)
+tap('hellExpand')
+closeAd({ isEnded: true })
+runFrame()
+assert.equal(campaign.hell.capacity, 6)
+assert.ok(currentUI.buttons.find(b => b.id === 'hellExpand').disabled)
+tap('hellExit')
+tap('abandon')
+tap('openHell')
+finishTutorial()
+tap('hellExpand')
+tap('hellExpand')
+tap('hellExit')
+tap('abandon')
+tap('openHell')
+finishTutorial()
+closeAd({ isEnded: true })
+runFrame()
+assert.equal(campaign.hell.capacity, 4)
+assert.equal(adShows, 4)
 Date.now = originalNow
 console.log('PASS: timezone, deterministic retry/shuffle, progress/streak, layout, native lifecycle/share, H5 and main campaign isolation')

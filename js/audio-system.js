@@ -4,11 +4,7 @@ export class AudioSystem {
       this.ctx = wx.createWebAudioContext()
       this.enabled = true
       this.bgmPlaying = false
-      this.bgmPaused = false
-      this.bgmOsc = []
-      this.bgmGain = null
-      this.bgmTimer = null
-      this.bgmGeneration = 0
+      this.bgm = null
 
       // 全局音量控制
       this.master = this.ctx.createGain()
@@ -23,111 +19,54 @@ export class AudioSystem {
       }
     }
 
-    // 播放轻快背景旋律
+    // One local loop, independent of the Web Audio effects and their gain.
     playBGM() {
       if (!this.enabled || this.bgmPlaying) return
-      this.stopBGM()
-      const generation = this.bgmGeneration
-
-      // 先设置状态再播放
-      this.bgmPlaying = true
-      this.bgmPaused = false
-
-      const now = this.ctx.currentTime
-      this.bgmGain = this.ctx.createGain()
-      this.bgmGain.gain.value = 0.12
-      this.bgmGain.connect(this.master)
-
-      // C major, 112 BPM. Short notes and rests give each phrase a light bounce.
-      const eighth = 30 / 112
-      const phrase = [
-        [72, 1], [76, 1], [79, 2], [0, 1], [76, 1], [74, 2],
-        [77, 1], [76, 1], [72, 2], [0, 1], [69, 1], [72, 2],
-        [76, 1], [79, 1], [81, 2], [0, 1], [79, 1], [76, 2],
-        [74, 1], [71, 1], [74, 2], [72, 2], [0, 2]
-      ]
-      const melody = phrase.map(([midi, length]) => ({
-        note: midi ? 440 * 2 ** ((midi - 69) / 12) : 0,
-        dur: length * eighth
-      }))
-
-      // 循环播放
-      const loopMelody = () => {
-        if (generation !== this.bgmGeneration || !this.bgmPlaying || this.bgmPaused) {
-          return
+      try {
+        if (!this.bgm) {
+          const player = wx.createInnerAudioContext()
+          this.bgm = player
+          player.loop = true
+          player.autoplay = false
+          player.onError(error => {
+            if (this.bgm === player) this.failBGM(error)
+          })
+          player.onPlay(() => {
+            if (this.bgm === player && !this.bgmPlaying) this.stopBGM()
+          })
+          player.src = 'audio/citrus.mp3'
         }
-
-        const startTime = this.ctx.currentTime
-        let t = startTime
-
-        melody.forEach(({ note, dur }) => {
-          if (note === 0) {
-            // 休止
-            t += dur
-            return
-          }
-
-          const osc = this.ctx.createOscillator()
-          const gain = this.ctx.createGain()
-
-          osc.type = 'sine'
-          osc.frequency.setValueAtTime(note, t)
-
-          // 轻柔包络
-          gain.gain.setValueAtTime(0.0001, t)
-          gain.gain.linearRampToValueAtTime(0.45, t + 0.06)
-          gain.gain.linearRampToValueAtTime(0.25, t + dur * 0.4)
-          gain.gain.exponentialRampToValueAtTime(0.0001, t + dur)
-
-          osc.connect(gain)
-          gain.connect(this.bgmGain)
-
-          osc.start(t)
-          osc.stop(t + dur)
-
-          this.bgmOsc.push(osc)
-          osc.onended = () => {
-            const index = this.bgmOsc.indexOf(osc)
-            if (index >= 0) this.bgmOsc.splice(index, 1)
-            osc.disconnect()
-            gain.disconnect()
-          }
-          t += dur
-        })
-
-        // 下一轮循环
-        this.bgmTimer = setTimeout(loopMelody, melody.reduce((a, b) => a + b.dur, 0) * 1000)
+        this.bgmPlaying = true
+        this.bgm.volume = .32
+        this.bgm.play()
+      } catch (error) {
+        this.failBGM(error)
       }
-
-      this.bgmPlaying = true
-      loopMelody()
     }
 
     stopBGM() {
-      this.bgmGeneration++
-      clearTimeout(this.bgmTimer)
-      this.bgmTimer = null
       this.bgmPlaying = false
-      this.bgmPaused = true
-      if (this.bgmGain) {
-        this.bgmGain.gain.value = 0
-        this.bgmGain.disconnect()
-        this.bgmGain = null
+      if (!this.bgm) return
+      try {
+        this.bgm.volume = 0
+        this.bgm.stop()
+      } catch (error) {
+        this.failBGM(error)
       }
-      // 立即停止所有振荡器
-      this.bgmOsc.forEach(osc => {
-        try { osc.stop(); osc.disconnect() } catch(e) {}
-      })
-      this.bgmOsc = []
+    }
+
+    failBGM(error) {
+      const player = this.bgm
+      this.bgm = null
+      this.bgmPlaying = false
+      try { player?.destroy() } catch (cleanupError) { console.warn('音乐释放失败', cleanupError) }
+      console.warn('背景音乐不可用', error)
+      this.onMusicError?.()
     }
 
     toggleBGM() {
-      if (this.bgmPlaying) {
-        this.stopBGM()
-      } else {
-        this.bgmPaused = false
-        this.playBGM()
-      }
+      if (this.bgmPlaying) this.stopBGM()
+      else this.playBGM()
     }
 
     // 带 Attack + Decay + 可选延迟

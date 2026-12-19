@@ -150,6 +150,7 @@ export class InputManager {
 
   handleButton(id) {
     if (id === 'continueWithAd') { this.onContinueWithAd?.(); return }
+    if (id === 'openHell' || this.state.hell) { this.onHellAction?.(id); return }
     if (id === 'openDaily') { this.onOpenDaily?.(); return }
     if (id === 'invite') { this.onInvite?.(); return }
     if (id === 'exitChallenge') { this.onExitChallenge?.(); return }
@@ -161,6 +162,21 @@ export class InputManager {
       return
     }
     this.state.resetIdle()
+    if (id === 'selectCampaign' || id === 'backHome') {
+      this.state.selecting = id === 'selectCampaign'
+      return
+    }
+    if (id === 'continueCampaign' && this.state.gamePhase === 'levels') {
+      const previous = this.state.levelMenuReturnPhase
+      if (previous === 'paused') {
+        this.state.gamePhase = 'paused'
+        this.handleButton('resume')
+        return
+      }
+      const index = previous === 'levelClear' ? this.state.nextLevelIndex() : this.state.levelIndex
+      this.handleButton(`chooseLevel_${index}`)
+      return
+    }
     if (id === 'openLevels') {
       this.handleTouchEnd()
       this.state.levelMenuReturnPhase = this.state.gamePhase
@@ -182,12 +198,21 @@ export class InputManager {
       if (!Number.isInteger(index) || index < 0 || index > this.state.unlockedLevel || index >= this.state.levels.length) return
       this.handleTouchEnd()
       this.currentTool = null
+      this.state.selecting = false
       this.state.loadLevel(index)
       if (!this.state.needsTutorial()) this.state.startLevel()
       this.onStateChanged()
       return
     }
     if (id === 'sound') { globalThis.audio.toggleMusic(); return }
+    if (id === 'abandon' && this.state.gamePhase === 'paused') {
+      this.handleTouchEnd()
+      this.currentTool = null
+      this.state.loadLevel(this.state.levelIndex)
+      this.state.levelMenuReturnPhase = null
+      this.state.gamePhase = 'levels'
+      return
+    }
     if (id === 'pause') {
       this.handleTouchEnd()
       this.state.gamePhase = 'paused'

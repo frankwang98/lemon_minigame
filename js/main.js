@@ -1,3 +1,5 @@
+import { FLIGHT, BURST } from './hell-view.js'
+import { HELL_TOTAL, MAX_SLOTS, MAX_UNDOS, createHell, takeTile, undoTile } from './hell.js'
 import { card, label } from './presentation.js'
 // src/main.js
 import { GameState } from './game-state.js'
@@ -42,6 +44,11 @@ ctx.scale(pixelRatio, pixelRatio)
 
 const gameOptions = { levels: WECHAT_LEVELS, lemonTypes: 5, initialTools: 1, comboLimit: 2, prepareLevels: true, hintsEnabled: true, visualFeedback: true }
 const campaign = new GameState(gameOptions)
+const HELL_BEST_KEY = 'lemon-hell-stage2-best'
+try {
+  const best = wx.getStorageSync(HELL_BEST_KEY)
+  if (Number.isInteger(best) && best > 0 && best <= HELL_TOTAL) campaign.hellBest = best
+} catch (error) { console.warn('叠消纪录读取失败', error) }
 let gameState = campaign
 let savedRevision = gameState.progressRevision
 let dailyRecords = {}
@@ -50,10 +57,28 @@ catch (error) { console.warn('每日挑战记录读取失败', error) }
 const renderer = new Renderer(canvas, ctx, gameState, logicalWidth, logicalHeight, viewOptions)
 const uiManager = new UIManager(canvas, ctx, gameState, logicalWidth, logicalHeight, viewOptions)
 
+// The stacked board is static between taps. Avoid repainting the stack every frame.
+let hellNeedsPaint = true
 function renderFrame() {
   const now = Date.now()
 
   if (hiddenAt !== null) { requestAnimationFrame(renderFrame); return }
+
+  if (gameState.hell && !hellNeedsPaint) { requestAnimationFrame(renderFrame); return }
+  hellNeedsPaint = false
+  const hell = gameState.hell
+  if (hell?.motions.length && !hell.confirmExit) {
+    hell.motions = hell.motions.filter(m => {
+      m.elapsed = Math.max(0, now - m.start)
+      if (m.match && m.elapsed >= FLIGHT && !m.sounded) {
+        m.sounded = true
+        if (m.final) audioSystem.victory()
+        else audioSystem.pop()
+      }
+      return m.elapsed < FLIGHT + (m.match ? BURST : 0)
+    })
+    hellNeedsPaint = hell.motions.length > 0
+  }
 
   if (!updateNoticeVisible && gameState.gamePhase === 'playing') {
     gameState.updateAnimations(now)
@@ -64,7 +89,13 @@ function renderFrame() {
   // A running challenge keeps its original date even if midnight passes.
   if (gameState === campaign) {
     const today = beijingDate(now)
+    if (campaign.homeDate !== today || campaign.homeRecords !== dailyRecords) {
+      campaign.homeDate = today
+      campaign.homeRecords = dailyRecords
+      campaign.homeStreak = dailyStreak(dailyRecords, today)
+    }
     campaign.dailyEntryLabel = dailyRecords[today]?.cleared ? '每日挑战 ✓' : '每日挑战'
+    campaign.dailyEntryDetail = dailyRecords[today]?.cleared ? '今日已通关' : '今日新棋盘'
   }
 
   renderer.render(now)
@@ -127,7 +158,8 @@ try {
   console.warn('关卡进度读取失败', error)
 }
 gameState.loadLevel(savedLevel)
-gameState.gamePhase = 'ready'
+gameState.levelPage = Math.floor(savedLevel / CHAPTER_SIZE)
+gameState.gamePhase = 'levels'
 
 // audio system - 合成音效 + BGM
 const audioSystem = new AudioSystem()
@@ -137,6 +169,10 @@ globalThis.audioSystem = audioSystem
 
 // audio 兼容接口
 let musicOn = false
+audioSystem.onMusicError = () => {
+  musicOn = false
+  hellNeedsPaint = true
+}
 globalThis.audio = {
   toggleMusic() {
     musicOn = !musicOn
@@ -150,6 +186,8 @@ const input = new InputManager(canvas, renderer, uiManager, gameState, onStateCh
 function showState(state) {
   input.handleTouchEnd()
   input.currentTool = state.activeTool
+  campaign.hell = null
+  campaign.selecting = false
   input.state = renderer.state = uiManager.state = gameState = state
   savedRevision = state.progressRevision
   uiManager.rewardedAdMessage = null
@@ -173,6 +211,69 @@ function openDaily(date = beijingDate()) {
   showState(state)
 }
 
+input.onHellAction = id => {
+  hellNeedsPaint = true
+  if (gameState !== campaign || campaign.gamePhase !== 'levels') return
+  if (id === 'openHell') {
+    const previous = campaign.hell
+    const advance = previous?.stage === 1 && previous.cleared === previous.tiles.length
+    campaign.hell = createHell(advance ? 2 : previous?.stage)
+    return
+  }
+  if (id === 'sound') { globalThis.audio.toggleMusic(); return }
+  const game = campaign.hell
+  if (id === 'hellExit') {
+    game.confirmExit = true
+    game.pausedAt = Date.now()
+    return
+  }
+  if (game.confirmExit) {
+    if (id === 'abandon') campaign.hell = null
+    if (id === 'resume') {
+      const elapsed = Date.now() - game.pausedAt
+      for (const motion of game.motions) motion.start += elapsed
+      game.confirmExit = false
+    }
+    return
+  }
+  if (game.pending || (game.motions.length && !id.startsWith('fruit_'))) return
+  game.message = ''
+  if (id === 'hellUndo') {
+    if (!game.history.length || game.undos >= MAX_UNDOS) return
+    if (!game.undos) undoTile(game)
+    else requestRewardedAd(id, game)
+    return
+  }
+  if (id === 'hellExpand') {
+    if (game.capacity >= MAX_SLOTS) return
+    if (game.capacity === game.initialCapacity) game.capacity++
+    else requestRewardedAd(id, game)
+    return
+  }
+  if (!id.startsWith('fruit_')) return
+  const before = game.cleared
+  const source = uiManager.buttons.find(b => b.id === id)
+  if (!source || source.disabled) return
+  const type = source.tile.type
+  const items = [...game.tray, type].sort()
+  takeTile(game, source.tile.id)
+  const index = items.lastIndexOf(type)
+  const match = game.cleared !== before
+  const group = match ? {} : null
+  for (const flight of game.motions) {
+    if (flight.group) continue
+    if (match && flight.type === type) flight.group = group
+    else if (flight.index >= index) flight.index += match ? -2 : 1
+  }
+  game.motions.push({ start: Date.now(), elapsed: 0, type, index, group,
+    x: source.x + source.w/2, y: source.y + source.h/2, match, final: game.cleared === game.tiles.length })
+  if (!match || game.stage === 1) return
+  if (game.cleared > (campaign.hellBest || 0)) {
+    campaign.hellBest = game.cleared
+    try { wx.setStorageSync(HELL_BEST_KEY, game.cleared) }
+    catch (error) { console.warn('叠消纪录保存失败', error) }
+  }
+}
 input.onOpenDaily = () => openDaily()
 
 function openChallenge(query) {
@@ -220,7 +321,14 @@ input.onInvite = () => {
     wx.showToast?.({ title: '暂时无法分享', icon: 'none' })
   }
 }
-input.onExitChallenge = () => showState(campaign)
+input.onExitChallenge = () => {
+  if (campaign.gamePhase !== 'levels') {
+    campaign.levelMenuReturnPhase = campaign.gamePhase
+    campaign.levelPage = Math.floor(campaign.levelIndex / CHAPTER_SIZE)
+    campaign.gamePhase = 'levels'
+  }
+  showState(campaign)
+}
 
 const REWARDED_AD_UNIT_ID = 'adunit-0c8f7c275ebeca71'
 let rewardedAd
@@ -241,6 +349,16 @@ function getRewardedAd() {
     pendingAdReward = null
     uiManager.rewardedAdPending = false
     if (!attempt || gameState !== attempt.state || gameState.board !== attempt.board) return
+    if (attempt.hell) {
+      const game = attempt.hell
+      if (gameState.hell !== game) return
+      game.pending = false
+      hellNeedsPaint = true
+      if (result?.isEnded !== true) game.message = '未看完，未使用道具'
+      else if (attempt.tool === 'hellUndo') undoTile(game)
+      else if (attempt.tool === 'hellExpand' && game.capacity < MAX_SLOTS) game.capacity++
+      return
+    }
     if (attempt.tool) {
       if (result?.isEnded === true) gameState.refillTool(attempt.tool)
       else showAdMessage('看完才能补充', attempt.tool)
@@ -263,14 +381,17 @@ function getRewardedAd() {
 input.onContinueWithAd = () => requestRewardedAd()
 input.onRefillWithAd = tool => requestRewardedAd(tool)
 
-async function requestRewardedAd(tool) {
+async function requestRewardedAd(tool, hell = null) {
   if (gameState.daily || !uiManager.rewardedAdAvailable || pendingAdReward) return
-  if (tool) {
+  if (hell) {
+    if (gameState.hell !== hell || hell.pending) return
+    hell.pending = true
+  } else if (tool) {
     if (gameState.gamePhase !== 'playing' || gameState.resolving || gameState.animations.length ||
         gameState.toolRefillsLeft <= 0 || gameState.tools[tool] !== 0) return
   } else if (gameState.challenge || gameState.gamePhase !== 'gameOver' ||
              gameState.movesLeft !== 0 || gameState.adContinueUsed) return
-  const attempt = { state: gameState, board: gameState.board, tool }
+  const attempt = { state: gameState, board: gameState.board, tool, hell }
   pendingAdReward = attempt
   uiManager.rewardedAdMessage = null
   uiManager.rewardedAdPending = true
@@ -281,7 +402,7 @@ async function requestRewardedAd(tool) {
     } catch {
       await ad.load()
       if (pendingAdReward !== attempt) return
-      if (gameState !== attempt.state || gameState.board !== attempt.board) {
+      if (gameState !== attempt.state || gameState.board !== attempt.board || (hell && gameState.hell !== hell)) {
         pendingAdReward = null
         uiManager.rewardedAdPending = false
         return
@@ -293,6 +414,12 @@ async function requestRewardedAd(tool) {
     pendingAdReward = null
     uiManager.rewardedAdPending = false
     console.warn('激励视频广告显示失败', error)
+    if (hell) {
+      hell.pending = false
+      hell.message = '广告暂不可用，请稍后再试'
+      hellNeedsPaint = true
+      return
+    }
     if (gameState === attempt.state && gameState.board === attempt.board) {
       showAdMessage(tool ? '广告暂不可用' : '广告暂不可用，请稍后再试', tool)
     }
@@ -306,6 +433,7 @@ wx.onHide(() => {
   audioSystem.stopBGM()
 })
 wx.onShow(options => {
+  hellNeedsPaint = true
   const now = Date.now()
   if (hiddenAt !== null) {
     const elapsed = now - hiddenAt
